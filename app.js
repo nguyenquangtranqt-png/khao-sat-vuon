@@ -1,7 +1,7 @@
 'use strict';
 {
 const DEMO = true;
-const VER = 'demo 1.1 (11/12/2026)';
+const VER = 'demo 1.2 (11/12/2026)';
 const KEY = 'ksv_demo_v1', UKEY = 'ksv_user';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -513,5 +513,10 @@ try { const n = localStorage.getItem(UKEY); if (n) S.u = D.nv.find(x => x.ten ==
 S.off = !navigator.onLine;
 try { const dr = JSON.parse(localStorage.getItem(KEY + '_nhap')); if (dr && Array.isArray(dr.cay)) { S.F = dr; if (S.u && (dr.chu || dr.lat != null)) { S.tab = 'them'; setTimeout(() => toast('Đang mở lại vườn nhập dở lần trước'), 300); } } } catch(e) {}
 render();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => r.update()).catch(() => {});
+  // Có bản mới thì tự tải lại một lần (không mất dữ liệu đang nhập vì đã lưu nháp).
+  let reloaded = false; const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; sync(); saveDraft(); location.reload(); } });
+}
 }

@@ -1,5 +1,5 @@
 // Giữ app mở được khi mất sóng: lưu sẵn các file của app, và lưu ô bản đồ đã từng xem.
-const V = 'ksv-v2', TILES = 'ksv-tiles';
+const V = 'ksv-v3', TILES = 'ksv-tiles';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
@@ -27,7 +27,8 @@ self.addEventListener('fetch', e => {
   }
   if (u.origin === location.origin || u.hostname === 'cdnjs.cloudflare.com' || u.hostname.endsWith('gstatic.com') || u.hostname === 'fonts.googleapis.com' || u.hostname === 'cdn.sheetjs.com') {
     // File của app: có mạng thì lấy bản mới nhất, mất mạng thì dùng bản đã lưu.
-    e.respondWith(fetch(r).then(res => { if (res.ok) { const cp = res.clone(); caches.open(V).then(c => c.put(r, cp)); } return res; })
+    const fresh = u.origin === location.origin ? new Request(r, {cache: 'no-cache'}) : r;
+    e.respondWith(fetch(fresh).then(res => { if (res.ok) { const cp = res.clone(); caches.open(V).then(c => c.put(r, cp)); } return res; })
       .catch(() => caches.match(r).then(h => h || caches.match('./index.html'))));
   }
 });
