@@ -1,5 +1,5 @@
 // Giữ app mở được khi mất sóng: lưu sẵn các file của app, và lưu ô bản đồ đã từng xem.
-const V = 'ksv-v3', TILES = 'ksv-tiles';
+const V = 'ksv-v4', TILES = 'ksv-tiles2';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
@@ -13,7 +13,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const r = e.request; if (r.method !== 'GET') return;
   const u = new URL(r.url);
-  if (u.hostname.endsWith('basemaps.cartocdn.com') || u.hostname === 'server.arcgisonline.com') {
+  if (u.hostname === 'server.arcgisonline.com') {
     // Ô bản đồ: lấy bản đã lưu trước, chưa có thì tải và lưu lại (chỉ lưu ô đã xem, tối đa ~3000 ô).
     e.respondWith(caches.open(TILES).then(async c => {
       const hit = await c.match(r); if (hit) return hit;
