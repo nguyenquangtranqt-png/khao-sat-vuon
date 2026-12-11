@@ -1,7 +1,7 @@
 'use strict';
 {
 const DEMO = true;
-const VER = 'demo 1.0 (11/12/2026)';
+const VER = 'demo 1.1 (11/12/2026)';
 const KEY = 'ksv_demo_v1', UKEY = 'ksv_user';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -432,7 +432,12 @@ function vMap(){
 function drawMap(){
   if (!window.L) { $('#map').innerHTML = '<p class="empty">Không tải được bản đồ (chưa có mạng).</p>'; return; }
   M = L.map('map', {zoomControl:true}).setView([11.8, 108.3], 9);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap'}).addTo(M);
+  // Bản đồ đường: CARTO (dữ liệu OpenStreetMap). Vệ tinh: Esri. (Máy chủ OpenStreetMap bị chặn ở VN nên không dùng trực tiếp.)
+  const duong = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {subdomains:'abcd', maxZoom:19, crossOrigin:true, attribution:'&copy; OpenStreetMap &copy; CARTO'});
+  const veTinh = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, crossOrigin:true, attribution:'Ảnh vệ tinh &copy; Esri'});
+  (S.layer === 'vt' ? veTinh : duong).addTo(M);
+  L.control.layers({'Bản đồ đường':duong, 'Vệ tinh':veTinh}, null, {collapsed:false, position:'topright'}).addTo(M);
+  M.on('baselayerchange', e => S.layer = e.layer === veTinh ? 'vt' : 'duong');
   const V = D.vuon.filter(v => !S.mapCay || v.cay.some(c => c.loai === S.mapCay));
   const pts = [];
   V.forEach(v => {
