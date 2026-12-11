@@ -1,7 +1,7 @@
 'use strict';
 {
 const DEMO = true;
-const VER = 'demo 1.4 (11/12/2026)';
+const VER = 'demo 1.5 (11/12/2026)';
 const KEY = 'ksv_demo_v1', UKEY = 'ksv_user';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -19,6 +19,9 @@ const numDec = v => { const s = String(v ?? '').trim().replace(/\s/g,'').replace
 const fmt = n => Math.round(Number(n)||0).toLocaleString('vi-VN');
 const tan = kg => ((Number(kg)||0)/1000).toLocaleString('vi-VN', {maximumFractionDigits:1});
 const now = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}`; };
+// iPhone/iPad (iPad đời mới tự nhận là máy Mac có màn cảm ứng)
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IOS_HOW = 'iPhone: mở bằng Safari → bấm nút Chia sẻ (ô vuông có mũi tên lên, ở thanh dưới) → kéo xuống chọn "Thêm vào MH chính" → Thêm. Nên làm, để iPhone không tự xóa dữ liệu của app.';
 const COLORS = ['#1e6b3a','#e8772e','#2f6fd0','#b8379a','#8a6d00','#0f8b8d','#c0392b','#6b4fbb'];
 const CL = ['Loại 1','Loại 2','Loại 3','Hỗn hợp'];
 
@@ -361,7 +364,8 @@ function gpsStart(){
     if (g.acc <= 10) gpsUse();
   }, e => {
     // Chỉ dừng hẳn khi bị chặn quyền. Lỗi tạm thời (hết giờ, mất tín hiệu) thì dò tiếp và giữ số đã có.
-    if (e.code === 1) { stopGps(); gpsMsg('Điện thoại đang chặn vị trí cho app này. Bấm biểu tượng bên trái thanh địa chỉ Chrome → Quyền → Vị trí → Cho phép, rồi bấm lại "Lấy vị trí".'); return; }
+    if (e.code === 1) { stopGps(); gpsMsg(IOS ? 'iPhone đang chặn vị trí. Vào <b>Cài đặt → Quyền riêng tư & Bảo mật → Dịch vụ định vị</b>: bật Dịch vụ định vị, rồi vào <b>Trang web Safari</b> → chọn "Khi dùng ứng dụng". Quay lại app, bấm lại "Lấy vị trí".'
+      : 'Điện thoại đang chặn vị trí cho app này. Bấm biểu tượng bên trái thanh địa chỉ Chrome → Quyền → Vị trí → Cho phép, rồi bấm lại "Lấy vị trí".'); return; }
     if (S.gps && S.gps.acc == null && Date.now() - S.gps.t0 > 20000) gpsMsg('Chưa bắt được GPS. Kiểm tra đã bật <b>Vị trí</b> trên điện thoại (kéo thanh thông báo xuống), rồi ra chỗ thoáng, không đứng dưới mái che.');
   }, {enableHighAccuracy:true, maximumAge:0});
   gpsTimer = setTimeout(() => { if (S.gps && S.gps.acc != null) toast('Đã dò 45 giây. Sai số khó giảm thêm, bấm "Dùng vị trí này" được rồi.', 5000);
@@ -579,7 +583,8 @@ document.addEventListener('click', e => {
   else if (a === 'net') { menu(false); S.off = !S.off; if (S.off) { toast('Đang giả lập mất sóng. Thử lưu một vườn xem.'); updPill(); } else flushQueue(); }
   else if (a === 'logout') { sync(); saveDraft(); stopGps(); S.u = null; S.menu = false; S.open = null; try { localStorage.removeItem(UKEY); } catch(x) {} render(); }
   else if (a === 'reset') { if (t.dataset.sure) { D = seed(); save(); S.menu = false; S.F = null; S.open = null; toast('Đã làm lại số demo'); render(); } else { t.dataset.sure = 1; t.textContent = 'Bấm lần nữa để xóa hết'; } }
-  else if (a === 'howinstall') { menu(false); toast('Trong Chrome: bấm dấu 3 chấm góc trên → "Thêm vào màn hình chính" hoặc "Cài đặt ứng dụng".', 7000); }
+  else if (a === 'howinstall') { menu(false); toast(IOS ? IOS_HOW : 'Trong Chrome: bấm dấu 3 chấm góc trên → "Thêm vào màn hình chính" hoặc "Cài đặt ứng dụng".', 9000); }
+  else if (a === 'copylink') { const l = window._link || location.href; (navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject()).then(() => toast('Đã chép link. Mở Safari, chạm vào ô địa chỉ, chọn Dán.'), () => prompt('Giữ ngón tay để chép link này:', l)); }
   else if (a === 'install') { menu(false); installEvt.prompt(); installEvt = null; }
   else if (a === 'edit') {
     const v = vById(t.dataset.id); if (!v) return;
@@ -648,14 +653,22 @@ render();
 // Xin trình duyệt giữ dữ liệu, không tự xóa khi máy đầy bộ nhớ.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 // Mở link trong Zalo/Facebook (trình duyệt nhúng): dữ liệu nằm riêng, không cài app được → nhắc mở bằng Chrome.
-if (/Zalo|FBAN|FBAV|; wv\)/i.test(navigator.userAgent)) {
+const UA = navigator.userAgent, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const inApp = /Zalo|FBAN|FBAV|Instagram|Line\//i.test(UA) || (!IOS && /; wv\)/.test(UA)) || (IOS && !/Safari\//.test(UA) && !standalone);
+if (inApp && !standalone) {
+  const link = location.origin + location.pathname;
   const chrome = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
-  document.body.insertAdjacentHTML('afterbegin', `<div id="zalo" class="zalo"><div><h2>Mở bằng Chrome để dùng</h2>
-  <p>Bạn đang mở app trong Zalo. Ở đây app không cài được, có thể không lấy được vị trí, và dữ liệu không chung với Chrome.</p>
-  <a class="btn" href="${chrome}">Mở bằng Chrome</a>
-  <p class="xs">Nếu nút không chạy: bấm dấu 3 chấm góc trên → "Mở bằng trình duyệt".</p>
+  const app = /Zalo/i.test(UA) ? 'Zalo' : /FBAN|FBAV/.test(UA) ? 'Facebook' : 'ứng dụng khác';
+  document.body.insertAdjacentHTML('afterbegin', `<div id="zalo" class="zalo"><div><h2>Mở bằng ${IOS ? 'Safari' : 'Chrome'} để dùng</h2>
+  <p>Bạn đang mở app trong ${app}. Ở đây app không cài được, có thể không lấy được vị trí, và dữ liệu không chung với ${IOS ? 'Safari' : 'Chrome'}.</p>
+  ${IOS ? `<p><b>Bấm dấu ••• (hoặc biểu tượng la bàn / mũi tên) ở góc màn hình → chọn "Mở bằng Safari" / "Mở trong trình duyệt".</b></p>
+  <button class="btn" data-act="copylink">Chép link (rồi dán vào Safari)</button>`
+  : `<a class="btn" href="${chrome}">Mở bằng Chrome</a><p class="xs">Nếu nút không chạy: bấm dấu 3 chấm góc trên → "Mở bằng trình duyệt".</p>`}
   <button class="x" data-act="zaloskip" style="color:var(--mut)">Vẫn dùng ở đây</button></div></div>`);
+  window._link = link;
 }
+// iPhone mở bằng Safari mà chưa thêm ra màn hình chính: nhắc một lần mỗi ngày (iPhone tự xóa dữ liệu của web lâu không mở).
+if (IOS && !standalone && !inApp) { try { const k = 'ksv_ios_nhac', d = today(); if (localStorage.getItem(k) !== d) { localStorage.setItem(k, d); setTimeout(() => toast(IOS_HOW, 9000), 1200); } } catch(e) {} }
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => r.update()).catch(() => {});
   // Có bản mới: đang ở màn khác thì tự tải lại; đang nhập vườn thì chỉ báo, để người dùng tự bấm (tránh mất ảnh/GPS đang dò).
