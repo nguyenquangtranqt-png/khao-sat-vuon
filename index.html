@@ -69,6 +69,19 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--g);border-radius:12px;overflow:hidden;margin:4px 0 10px}
 .seg button{background:var(--card);border:0;font:inherit;font-weight:600;color:var(--gt);min-height:46px}
 .seg button.on{background:var(--g);color:#fff}
+.seg{grid-template-columns:none;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}.seg button{font-size:14px;padding:0 4px}
+.seg.sm2{border-width:1px}.seg.sm2 button{min-height:40px;font-weight:500}
+.tag.e{background:var(--err2);color:var(--err)}
+.red{color:var(--err)}.gr{color:var(--gt)}
+.dk{margin:6px 0 0;line-height:1.5}
+.wkl{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;margin:-2px 0 10px 6px}.wkl i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
+details.wkd{border:1px solid var(--line);border-radius:10px;background:var(--card);margin:0 0 6px;padding:0 10px}
+details.wkd summary{display:flex;justify-content:space-between;align-items:center;min-height:46px;cursor:pointer;font-size:15px;list-style:none}
+details.wkd summary::-webkit-details-marker{display:none}details.wkd summary span::before{content:'▸ ';color:var(--mut)}details.wkd[open] summary span::before{content:'▾ '}
+.tb{width:100%;border-collapse:collapse;font-size:14px;margin:0 0 10px}.tb th,.tb td{padding:7px 4px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+.tb th:first-child,.tb td:first-child{text-align:left;white-space:normal}.tb th{color:var(--mut);font-weight:500;font-size:13px}.tb tr.sum td{font-weight:600}
+details.alt{margin:12px 0 4px}details.alt summary{color:var(--gt);font-weight:600;min-height:44px;display:flex;align-items:center;cursor:pointer}
+#pickmap{height:50dvh;border-radius:14px;border:1px solid var(--line);z-index:1;margin:0 0 10px}
 .kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 10px;font-size:15px}
 .kv dt{color:var(--mut)}.kv dd{margin:0}
 .hist{border-left:3px solid var(--line);padding:2px 0 2px 12px;margin:8px 0;font-size:14px}

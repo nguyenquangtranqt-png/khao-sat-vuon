@@ -1,7 +1,7 @@
 'use strict';
 {
 const DEMO = true;
-const VER = 'demo 1.5 (11/12/2026)';
+const VER = 'demo 1.6 (13/12/2026)';
 const KEY = 'ksv_demo_v1', UKEY = 'ksv_user';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -40,6 +40,23 @@ const I = {
   edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>'
 };
 
+/* ---------- Danh mục cây: mã hàng công ty + số ngày từ trồng đến thu ----------
+   ma: mã hàng (để khớp kế hoạch kinh doanh) · td: số ngày từ trồng (xuống cây con/gieo) đến lúc bắt đầu thu
+   tk: số ngày thu kéo dài · tam: số ngày là số tham khảo chung, chưa được thu mua xác nhận */
+const DM_DEF = {
+  'Cà chua':{ma:'RQ0206', td:75, tk:60}, 'Bắp cải':{ma:'RL0103', td:90, tk:15}, 'Cà rốt':{ma:'RC0401', td:90, tk:15},
+  'Khoai tây':{ma:'RC0703', td:90, tk:15}, 'Cải thảo':{ma:'RL0201', td:65, tk:10}, 'Bơ 034':{ma:'', td:'', tk:''},
+  'Sầu riêng':{ma:'', td:'', tk:''}, 'Dâu tây':{ma:'', td:75, tk:150}};
+const LECH = 7;   // NCC báo ngày thu lệch quá số ngày này so với dự kiến thì tô đỏ
+// Kế hoạch giả cho bản demo (kg/tháng, Bắc và Nam). Bản thật: quản lý tải file kế hoạch năm lên.
+function fakeKH(){
+  const base = {RQ0206:[26000,22000,'CA CHUA DA LAT'], RL0103:[40000,32000,'BAP CAI TRANG'], RC0401:[22000,30000,'CA ROT'], RC0703:[30000,26000,'KHOAI TAY VANG'], RL0201:[24000,30000,'CAI THAO DA LAT']};
+  const kh = {MB:{}, MN:{}, ten:{}, file:'Số giả (demo)', luc:'', nam:new Date().getFullYear(), gia:true};
+  Object.entries(base).forEach(([ma, b], i) => { kh.ten[ma] = b[2];
+    kh.MB[ma] = Array.from({length:12}, (_, m) => Math.round(b[0] * (1 + .12 * Math.sin(m + i)))); kh.MN[ma] = Array.from({length:12}, (_, m) => Math.round(b[1] * (1 + .12 * Math.cos(m + i)))); });
+  return kh;
+}
+
 /* ---------- Dữ liệu (demo: lưu trên máy; bản thật: Google Sheet) ---------- */
 let D;
 function seed(){
@@ -50,20 +67,21 @@ function seed(){
     {ten:'Bảo Lộc', lat:11.548, lng:107.808}];
   const mk = (id, chu, sdt, dt, vi, dlat, dlng, xa, nv, ngay, cay) => ({id, chu, sdt, dt, vung:vung[vi].ten,
     lat:+(vung[vi].lat+dlat).toFixed(6), lng:+(vung[vi].lng+dlng).toFixed(6), ss:6, tinh:'Lâm Đồng', xa, nv, ngay, gio:'08:30', anh:[], ls:[],
-    cay:cay.map(c => ({loai:c[0], goc:c[1], bd:addD(c[2]), kt:addD(c[3]), sl:c[4], vf:c[5], gia:c[6], cl:c[7], ban:c[8]||'', gc:c[9]||''}))});
+    cay:cay.map(c => ({loai:c[0], goc:c[1], nt:c[10] == null ? '' : addD(c[10]), bd:addD(c[2]), kt:addD(c[3]), sl:c[4], vf:c[5], gia:c[6], cl:c[7], ban:c[8]||'', gc:c[9]||''}))});
   return {
     nv:[{ten:'Đại ka', pin:'1111', ql:true},{ten:'Tuấn', pin:'2222'},{ten:'Hằng', pin:'3333'}],
     cay:['Cà chua','Bắp cải','Cà rốt','Khoai tây','Cải thảo','Bơ 034','Sầu riêng','Dâu tây'],
+    dm:Object.fromEntries(Object.entries(DM_DEF).map(([k,x]) => [k, {...x, tam:true}])), kh:fakeKH(),
     vung, q:[],
     vuon:[
-      mk('V001','Nguyễn Văn Hai','0912 345 101',1.5,0,.004,.006,'Xã Ka Đô','Tuấn',addD(-12),[['Cà chua',3000,-2,20,12000,8000,9000,'Loại 1','Thương lái Đà Lạt'],['Cải thảo',0,15,35,6000,4000,4500,'Loại 2']]),
-      mk('V002','Trần Thị Lan','0987 222 202',2,0,-.01,.012,'Xã Quảng Lập','Hằng',addD(-8),[['Bắp cải',0,4,25,20000,15000,5500,'Loại 1']]),
+      mk('V001','Nguyễn Văn Hai','0912 345 101',1.5,0,.004,.006,'Xã Ka Đô','Tuấn',addD(-12),[['Cà chua',3000,-2,20,12000,8000,9000,'Loại 1','Thương lái Đà Lạt','',-77],['Cải thảo',0,15,35,6000,4000,4500,'Loại 2','','',-50]]),
+      mk('V002','Trần Thị Lan','0987 222 202',2,0,-.01,.012,'Xã Quảng Lập','Hằng',addD(-8),[['Bắp cải',0,4,25,20000,15000,5500,'Loại 1','','',-100]]),
       mk('V003',"K'Brăn",'0909 333 303',3,3,.006,-.01,"Phường B'Lao",'Tuấn',addD(-20),[['Bơ 034',450,9,70,30000,20000,28000,'Loại 1','Vựa Bảo Lộc','Trái to, đều']]),
-      mk('V004','Lê Văn Phúc','0933 444 404',1.2,1,.008,-.004,'Xã Hiệp Thạnh','Hằng',addD(-5),[['Cà chua',2500,22,48,8000,6000,9500,'Loại 2'],['Cà rốt',0,30,50,10000,7000,6000,'Loại 1']]),
+      mk('V004','Lê Văn Phúc','0933 444 404',1.2,1,.008,-.004,'Xã Hiệp Thạnh','Hằng',addD(-5),[['Cà chua',2500,22,48,8000,6000,9500,'Loại 2','','',-53],['Cà rốt',0,30,50,10000,7000,6000,'Loại 1','','',-48]]),
       mk('V005','Phạm Thị Hoa','0977 555 505',4,3,-.012,.014,'Xã Lộc An','Đại ka',addD(-30),[['Sầu riêng',220,26,75,15000,10000,75000,'Loại 1','Chưa bán ai']]),
       mk('V006','Đinh Công Sơn','0918 666 606',0.8,2,.003,.005,'Xã Lạc Dương','Tuấn',addD(-3),[['Dâu tây',0,1,60,3000,2000,90000,'Loại 1','Bán lẻ du khách']]),
-      mk('V007','Võ Thị Mai','0965 777 707',2.5,1,-.006,.01,'Xã N\'Thol Hạ','Đại ka',addD(-15),[['Khoai tây',0,6,28,25000,18000,12000,'Loại 2']]),
-      mk('V008','Bùi Văn Tâm','0938 888 808',1.8,0,.012,-.008,'Xã Ka Đơn','Hằng',addD(-2),[['Bắp cải',0,40,65,18000,12000,5000,'Hỗn hợp'],['Cà chua',2000,12,40,7000,5000,9000,'Loại 1']])
+      mk('V007','Võ Thị Mai','0965 777 707',2.5,1,-.006,.01,'Xã N\'Thol Hạ','Đại ka',addD(-15),[['Khoai tây',0,6,28,25000,18000,12000,'Loại 2','','',-84]]),
+      mk('V008','Bùi Văn Tâm','0938 888 808',1.8,0,.012,-.008,'Xã Ka Đơn','Hằng',addD(-2),[['Bắp cải',0,40,65,18000,12000,5000,'Hỗn hợp','','',-50],['Cà chua',2000,12,40,7000,5000,9000,'Loại 1']])
     ]};
 }
 function load(){
@@ -71,13 +89,17 @@ function load(){
   // Dữ liệu trên máy bị hỏng: cất bản hỏng sang chỗ khác trước khi nạp lại, để còn cứu được.
   if (raw && (!D || !Array.isArray(D.vuon))) { try { localStorage.setItem(KEY + '_hong_' + Date.now(), raw); } catch(e) {} }
   if (!D || !Array.isArray(D.vuon)) D = seed();
+  // Dữ liệu từ bản cũ (chưa có danh mục cây / kế hoạch): bổ sung, không đụng số vườn.
+  if (!D.dm) D.dm = {};
+  D.cay.forEach(x => { if (!D.dm[x]) D.dm[x] = DM_DEF[x] ? {...DM_DEF[x], tam:true} : {ma:'', td:'', tk:''}; });
+  if (!D.kh && DEMO) D.kh = fakeKH();
 }
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(D)); return true; } catch(e) { toast('Bộ nhớ máy đầy: bớt ảnh rồi lưu lại'); return false; } }
 const vById = id => D.vuon.find(v => v.id === id);
 
 /* ---------- Trạng thái màn hình ---------- */
 const S = {u:null, tab:'sap', open:null, F:null, menu:false, off:false, gps:null, mapCay:'', f:{c:'',v:'',m:'',n:'',q:'',con:true}};
-let M = null, watchId = null, gpsTimer = null, installEvt = null;
+let M = null, PM = null, watchId = null, gpsTimer = null, installEvt = null;
 
 function toast(t, ms){ const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', ms || 3200); }
 const isQL = () => !!(S.u && S.u.ql);
@@ -105,10 +127,12 @@ const TABS = [['sap','Sắp thu',I.cal],['them','Thêm vườn',I.plus],['loc','
 function render(){
   if (S.F && $('[data-f]')) sync();
   if (M) { M.remove(); M = null; }
+  if (PM) { PM.remove(); PM = null; }
   if (!S.u) { $('#app').innerHTML = vLogin(); setTimeout(() => $('#pin') && $('#pin').focus(), 50); return; }
   let title, body;
   if (S.open) { const v = vById(S.open), ok = v && (!v.xoa || isQL()); title = ok ? v.chu : 'Vườn'; body = ok ? vDetail(v) : '<p class="empty">Vườn này đã bị xóa.</p>'; }
   else if (S.tab === 'rac' && isQL()) { title = 'Thùng rác'; body = vRac(); }
+  else if (S.tab === 'dm' && isQL()) { title = 'Danh mục cây & kế hoạch'; body = vDM(); }
   else if (S.tab === 'them') { title = S.F && S.F.id ? 'Sửa vườn' : 'Thêm vườn'; body = vForm(); }
   else if (S.tab === 'loc') { title = 'Danh sách vườn'; body = vLoc(); }
   else if (S.tab === 'map') { title = 'Bản đồ vườn'; body = vMap(); }
@@ -124,10 +148,12 @@ function render(){
   <nav class="nav">${TABS.map(t => `<button class="${!S.open && S.tab === t[0] ? 'on' : ''}" data-tab="${t[0]}">${t[2]}${t[1]}</button>`).join('')}</nav>`;
   if (!S.open && S.tab === 'map') drawMap();
   if (!S.open && S.tab === 'loc') drawLoc();
+  if (!S.open && S.tab === 'them' && S.pick) initPick();
   saveDraft();
 }
 function vMenu(){
   return `<div class="menu">
+  ${isQL() ? '<button data-tab="dm">Danh mục cây & kế hoạch năm</button>' : ''}
   ${isQL() ? `<button data-tab="rac">Thùng rác (${D.vuon.filter(v => v.xoa).length})</button>` : ''}
   ${installEvt ? '<button data-act="install">Cài app ra màn hình chính</button>' : '<button data-act="howinstall">Cách cài app ra màn hình chính</button>'}
   ${DEMO ? '<button data-act="net">Giả lập mất sóng / có sóng</button><button data-act="reset">Xóa hết, làm lại số demo</button>' : ''}
@@ -139,7 +165,8 @@ function vMenu(){
 const live = () => D.vuon.filter(v => !v.xoa);
 function pairs(){ const r = []; live().forEach(v => v.cay.forEach(c => r.push({v, c}))); return r; }
 function card(v, c, note){
-  return `<button class="card" data-open="${esc(v.id)}"><div class="ct"><b>${esc(v.chu)}</b><span class="tag">${esc(c.loai)}</span></div>
+  const l = lech(c), lt = l != null && Math.abs(l) > LECH ? `<span class="tag e">lệch ${Math.abs(l)} ngày</span>` : '';
+  return `<button class="card" data-open="${esc(v.id)}"><div class="ct"><b>${esc(v.chu)}</b><span>${lt} <span class="tag">${esc(c.loai)}</span></span></div>
   <div class="mut xs">${esc(v.vung)} · thu ${dm(c.bd)} → ${dm(c.kt)}${note ? ` · <b style="color:var(--act)">${note}</b>` : ''}</div>
   <div class="sm">Bán cho Việt Farm <b>${tan(c.vf)} tấn</b> <span class="mut">/ dự kiến ${tan(c.sl)} tấn${c.gia ? ` · ${fmt(c.gia)}đ/kg` : ''}</span></div></button>`;
 }
@@ -183,7 +210,7 @@ function vInfo(v, map){
   <dt>Điện thoại</dt><dd>${v.sdt ? `<a href="tel:${esc(v.sdt.replace(/[\s.\-]/g,''))}" style="color:var(--gt);font-weight:600">${esc(v.sdt)}</a>` : v.nosdt ? 'Không cho SĐT' : '—'}</dd>
   <dt>Vùng</dt><dd>${esc(v.vung)}</dd><dt>Địa chỉ</dt><dd>${esc([v.xa, v.tinh].filter(Boolean).join(', ')) || '—'}</dd>
   <dt>Diện tích</dt><dd>${v.dt ? esc(String(v.dt).replace('.', ',')) + ' ha' : '—'}</dd>
-  <dt>Tọa độ</dt><dd>${v.lat}, ${v.lng} <span class="mut">(sai số ${v.ss} m)</span></dd>
+  <dt>Tọa độ</dt><dd>${v.lat}, ${v.lng} <span class="mut">(${srcTxt(v)})</span></dd>
   <dt>Người nhập</dt><dd>${esc(v.nv)} · ${dmy(v.ngay)}</dd></dl>
   <div class="row" style="margin:14px 0"><a class="btn2" href="${map}" target="_blank" rel="noopener">${I.route}Chỉ đường</a>
   ${canEdit(v) ? `<button class="btn" data-act="edit" data-id="${esc(v.id)}">${I.edit}Cập nhật</button>` : ''}</div>
@@ -192,7 +219,8 @@ function vInfo(v, map){
   <h2>Cây trồng (${v.cay.length})</h2>
   ${v.cay.map(c => `<div class="crop"><div class="ct"><b>${esc(c.loai)}</b><span class="tag o">${dm(c.bd)} → ${dm(c.kt)}</span></div>
     <dl class="kv" style="margin-top:8px">${CF.filter(f => f.show !== false && c[f.k] !== '' && c[f.k] != null && c[f.k] !== 0)
-      .map(f => `<dt>${esc(f.ng || f.t)}</dt><dd>${f.k === 'vf' ? `<b>${showVal(f, c[f.k])}</b>` : showVal(f, c[f.k])}</dd>`).join('')}</dl></div>`).join('')}
+      .map(f => `<dt>${esc(f.ng || f.t)}</dt><dd>${f.k === 'vf' ? `<b>${showVal(f, c[f.k])}</b>` : showVal(f, c[f.k])}</dd>`).join('')}</dl>
+    ${c.nt ? `<p class="sm" style="margin:8px 0 0">${dkText(c)}</p>` : ''}</div>`).join('')}
   <h2>Lịch sử cập nhật</h2>
   ${v.ls.length ? v.ls.slice().reverse().map(h => `<div class="hist"><b>${esc(h.ai)}</b> <span class="mut">· ${esc(h.t)}</span><br>${h.ghi.map(esc).join('<br>')}</div>`).join('') : `<p class="mut sm">Nhập lần đầu ${dmy(v.ngay)} bởi ${esc(v.nv)}, chưa sửa lần nào.</p>`}`;
 }
@@ -204,6 +232,7 @@ function vInfo(v, map){
    req: bắt buộc · half: nằm nửa dòng (2 ô cạnh nhau) · unit: đơn vị hiển thị · show:false = không hiện ở chi tiết */
 const CF = [
   {k:'loai', t:'Loại cây', type:'cay', req:1, show:false},
+  {k:'nt',  t:'Ngày trồng', type:'date', dk:1},
   {k:'bd',  t:'Bắt đầu thu', type:'date', req:1, half:1},
   {k:'kt',  t:'Kết thúc thu', type:'date', req:1, half:1},
   {k:'sl',  t:'Sản lượng dự kiến (kg)', ng:'Dự kiến', type:'num', req:1, half:1, unit:'kg'},
@@ -214,6 +243,27 @@ const CF = [
   {k:'ban', t:'Đang bán cho', type:'text', half:1, ph:'Thương lái, vựa…'},
   {k:'gc',  t:'Ghi chú', type:'area'}
 ];
+/* ---------- Ngày thu dự kiến theo ngày trồng ---------- */
+const dmOf = loai => (D.dm && D.dm[loai]) || {};
+function duKien(c){
+  const d = dmOf(c.loai); if (!c.nt || !(+d.td > 0)) return null;
+  const s = pd(c.nt); s.setDate(s.getDate() + +d.td);
+  const e = new Date(s); e.setDate(e.getDate() + Math.max(0, (+d.tk || 1) - 1));
+  return {bd:ymd(s), kt:ymd(e), tam:!!d.tam};
+}
+// Số ngày NCC báo bắt đầu thu lệch so với dự kiến: dương = báo trễ hơn, âm = báo sớm hơn.
+function lech(c){ const k = duKien(c); return k && c.bd ? diffD(k.bd, c.bd) : null; }
+function dkText(c){
+  if (!c.loai) return '';
+  if (!c.nt) return 'Nhập ngày trồng để app tự tính ngày thu dự kiến.';
+  const k = duKien(c);
+  if (!k) return `${esc(c.loai)} chưa có số ngày từ trồng đến thu (quản lý thêm trong menu → Danh mục cây).`;
+  const l = lech(c);
+  return `Thu dự kiến theo ngày trồng: <b>${dm(k.bd)} → ${dm(k.kt)}</b>${k.tam ? ' <span class="mut">(số ngày tạm)</span>' : ''}` +
+    (l == null ? '' : Math.abs(l) > LECH ? `<br><b class="red">NCC báo ${l > 0 ? 'trễ' : 'sớm'} hơn dự kiến ${Math.abs(l)} ngày, nên hỏi lại</b>` : ` · <span class="gr">khớp (lệch ${Math.abs(l)} ngày)</span>`);
+}
+function srcTxt(v){ return v.ss != null ? `GPS, sai số ${v.ss} m` : v.src === 'bd' ? 'chọn trên bản đồ' : 'nhập tọa độ / link'; }
+
 function showVal(f, x){
   if (f.type === 'date') return dmy(x);
   if (f.type === 'num') return `${fmt(x)}${f.unit ? ' ' + f.unit : ''}${f.unit === 'kg' ? ` (${tan(x)} tấn)` : ''}`;
@@ -225,11 +275,21 @@ function vForm(){
   if (!S.F) S.F = newF();
   const F = S.F, g = S.gps;
   let gbox;
-  if (F.lat != null && !g) gbox = `<div class="box ok"><b>Đã ghi vị trí</b> · sai số ${F.ss} m<br><span class="xs">${F.lat}, ${F.lng}${F.xa || F.tinh ? ' · ' + esc([F.xa, F.tinh].filter(Boolean).join(', ')) : ''}</span></div>
-    <button class="btn2" data-act="gps">${I.pin}Lấy lại vị trí</button>`;
+  // Cách khác: dán tọa độ / link Google Maps, hoặc chạm chọn trên bản đồ (khi không đứng ở vườn).
+  const alt = `<details class="alt" ${S.locAlt ? 'open' : ''}><summary data-act="altloc">Không đứng ở vườn? Nhập vị trí cách khác</summary>
+    <label for="llin">Dán tọa độ hoặc link Google Maps</label>
+    <div class="row" style="align-items:end"><div><input id="llin" placeholder="vd 11.9404, 108.4583 hoặc link" autocomplete="off"></div>
+    <div style="flex:0 0 auto"><button class="btn2" data-act="lluse" style="min-height:46px;margin:0">Dùng</button></div></div>
+    <div id="llerr"></div>
+    <p class="mut xs">NCC gửi vị trí qua Zalo / Google Maps: chép tọa độ hoặc link rồi dán vào ô trên.</p>
+    <button class="btn2" data-act="pick">${I.pin}Chọn trên bản đồ</button></details>`;
+  if (S.pick) gbox = `<div class="box w">Chạm lên bản đồ vào đúng chỗ vườn (bấm "Vệ tinh" để thấy ruộng, vườn).</div><div id="pickmap"></div>
+    <div class="row"><button class="btn2" data-act="pickno">Hủy</button><button class="btn" data-act="pickok">Dùng điểm này</button></div>`;
+  else if (F.lat != null && !g) gbox = `<div class="box ok"><b>Đã ghi vị trí</b> · ${srcTxt(F)}<br><span class="xs">${F.lat}, ${F.lng}${F.xa || F.tinh ? ' · ' + esc([F.xa, F.tinh].filter(Boolean).join(', ')) : ''}</span></div>
+    <button class="btn2" data-act="gps">${I.pin}Lấy lại vị trí bằng GPS</button>${alt}`;
   else if (g) gbox = `<div class="box ${g.acc == null ? 'w' : g.acc <= 30 ? 'ok' : 'w'}">${g.acc == null ? 'Đang dò vị trí… đứng yên chỗ thoáng, ra khỏi mái che' : `Sai số hiện tại <b>${Math.round(g.acc)} m</b>${g.acc > 30 ? ' — chưa đủ chính xác, chờ thêm' : ' — tốt'}`}</div>
     <div class="row"><button class="btn2" data-act="gpsstop">Hủy</button>${g.acc != null ? `<button class="btn" data-act="gpsuse">Dùng vị trí này</button>` : ''}</div>`;
-  else gbox = `<button class="btn gpsbtn" data-act="gps">${I.pin}Lấy vị trí vườn</button><p class="mut xs">Đứng trong vườn rồi bấm. Lần đầu Chrome hỏi quyền vị trí: chọn <b>Cho phép</b>.</p>`;
+  else gbox = `<button class="btn gpsbtn" data-act="gps">${I.pin}Lấy vị trí tại vườn (GPS)</button><p class="mut xs">Đứng trong vườn rồi bấm. Lần đầu Chrome hỏi quyền vị trí: chọn <b>Cho phép</b>.</p>${alt}`;
   return `<div id="ferr"></div>
   <h2>1. Vị trí</h2><div id="gps">${gbox}</div>
   <label for="f_vung">Vùng *</label><select id="f_vung" data-f="vung"><option value="">— Chọn vùng —</option>${D.vung.map(x => `<option ${x.ten === F.vung ? 'selected' : ''}>${esc(x.ten)}</option>`).join('')}</select>
@@ -272,7 +332,7 @@ function cropFields(c, i){
   CF.forEach(f => {
     const x = fieldHtml(f, c, i);
     if (f.half) { if (pend) { h += `<div class="row"><div>${pend}</div><div>${x}</div></div>`; pend = null; } else pend = x; }
-    else { if (pend) { h += `<div class="row"><div>${pend}</div><div></div></div>`; pend = null; } h += x; }
+    else { if (pend) { h += `<div class="row"><div>${pend}</div><div></div></div>`; pend = null; } h += x; if (f.dk) h += `<p class="xs dk" id="dk${i}">${dkText(c)}</p>`; }
   });
   if (pend) h += `<div class="row"><div>${pend}</div><div></div></div>`;
   return h;
@@ -286,7 +346,7 @@ function validate(){
   const F = S.F, er = [];
   $$('.bad').forEach(e => e.classList.remove('bad'));
   const bad = sel => { const e = $(sel); if (e) e.classList.add('bad'); };
-  if (F.lat == null) er.push('Chưa lấy vị trí vườn');
+  if (F.lat == null) er.push('Chưa có vị trí vườn (lấy GPS, dán tọa độ hoặc chọn trên bản đồ)');
   if (!F.vung) { er.push('Chưa chọn vùng'); bad('#f_vung'); }
   if (!F.chu) { er.push('Chưa nhập tên chủ vườn'); bad('#f_chu'); }
   if (!F.nosdt && F.sdt) {
@@ -302,6 +362,7 @@ function validate(){
     if (!c.bd) { er.push(`${t}: chưa nhập ngày bắt đầu thu`); b('bd'); }
     if (!c.kt) { er.push(`${t}: chưa nhập ngày kết thúc thu`); b('kt'); }
     if (c.bd && c.kt && c.kt < c.bd) { er.push(`${t}: ngày kết thúc trước ngày bắt đầu`); b('kt'); }
+    if (c.nt && c.bd && c.nt >= c.bd) { er.push(`${t}: ngày trồng phải trước ngày bắt đầu thu`); b('nt'); }
     if (!(num(c.sl) > 0)) { er.push(`${t}: chưa nhập sản lượng dự kiến`); b('sl'); }
     if (c.vf === '' ) { er.push(`${t}: chưa nhập số bán cho Việt Farm (không bán thì ghi 0)`); b('vf'); }
     else if (num(c.vf) > num(c.sl)) { er.push(`${t}: bán cho Việt Farm lớn hơn sản lượng dự kiến`); b('vf'); }
@@ -315,7 +376,7 @@ function saveF(){
   sync(); const er = validate(), F = S.F;
   if (er.length) { $('#ferr').innerHTML = `<div class="box e"><b>Còn thiếu / sai:</b><br>${er.map(esc).join('<br>')}</div>`; window.scrollTo({top:0, behavior:'smooth'}); return; }
   const cay = F.cay.map(c => Object.fromEntries(CF.map(f => [f.k, f.type === 'num' ? num(c[f.k]) : (c[f.k] ?? '')])));
-  const base = {chu:F.chu, sdt:F.nosdt ? '' : F.sdt, nosdt:!!F.nosdt, dt:numDec(F.dt) || '', vung:F.vung, xa:F.xa, tinh:F.tinh, lat:F.lat, lng:F.lng, ss:F.ss, anh:F.anh, cay};
+  const base = {chu:F.chu, sdt:F.nosdt ? '' : F.sdt, nosdt:!!F.nosdt, dt:numDec(F.dt) || '', vung:F.vung, xa:F.xa, tinh:F.tinh, lat:F.lat, lng:F.lng, ss:F.ss, src:F.src || (F.ss != null ? 'gps' : ''), anh:F.anh, cay};
   const backup = JSON.stringify(D);   // lưu không được thì trả lại như cũ, tránh tạo vườn trùng
   let v;
   if (F.id) {
@@ -354,7 +415,7 @@ function changes(o, n){
 function stopGps(){ if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId); watchId = null; clearTimeout(gpsTimer); S.gps = null; }
 function gpsMsg(m){ reGps(); const e = $('#gps'); if (e) e.insertAdjacentHTML('afterbegin', `<div class="box e">${m}</div>`); }
 function gpsStart(){
-  sync(); stopGps();
+  sync(); stopGps(); S.pick = false;
   if (!('geolocation' in navigator)) { toast('Máy này không hỗ trợ định vị'); return; }
   S.gps = {acc:null, lat:null, lng:null, t0:Date.now()}; reGps();
   watchId = navigator.geolocation.watchPosition(p => {
@@ -375,7 +436,7 @@ function reGps(){ const e = $('#gps'); if (!e || !S.F) return; const t = documen
 function gpsUse(){
   const g = S.gps, F = S.F; if (!g || g.lat == null || !F) return;
   sync();
-  F.lat = +g.lat.toFixed(6); F.lng = +g.lng.toFixed(6); F.ss = Math.round(g.acc); F.gpsT = now();
+  F.lat = +g.lat.toFixed(6); F.lng = +g.lng.toFixed(6); F.ss = Math.round(g.acc); F.src = 'gps'; F.gpsT = now();
   stopGps();
   if (!F.vung) { const n = nearestVung(F.lat, F.lng); if (n) F.vung = n; }
   reGps(); const sv = $('#f_vung'); if (sv && F.vung) sv.value = F.vung;
@@ -385,6 +446,45 @@ function nearestVung(lat, lng){
   let best = null, bd = 1e9;
   D.vung.forEach(x => { if (x.lat == null) return; const d = Math.hypot(x.lat - lat, (x.lng - lng) * Math.cos(lat * Math.PI / 180)) * 111; if (d < bd) { bd = d; best = x.ten; } });
   return bd <= 25 ? best : null;
+}
+/* ---------- Nhập vị trí bằng tọa độ / link / chạm bản đồ ---------- */
+// Đọc tọa độ từ: "11.94, 108.45", link Google Maps dài (@lat,lng · !3d..!4d.. · ?q=lat,lng), "geo:lat,lng", 11°56'24"N 108°27'0"E.
+function parseLL(s){
+  s = String(s || '').trim(); if (!s) return {err:'Chưa dán tọa độ hoặc link.'};
+  try { s = decodeURIComponent(s); } catch(e) {}
+  let m = s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || s.match(/@(-?\d+\.\d+),\s*(-?\d+\.\d+)/)
+    || s.match(/[?&](?:q|query|ll|destination|center|daddr|sll)=(?:loc:)?\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+  if (!m) { const a = [...s.matchAll(/(\d{1,3})\s*°\s*(\d{1,2})\s*['′]\s*([\d.]+)\s*(?:"|″|'')?\s*([NSEW])/gi)];
+    if (a.length >= 2) { const v = a.map(x => (+x[1] + x[2] / 60 + x[3] / 3600) * (/[SW]/i.test(x[4]) ? -1 : 1)); m = [0, v[0], v[1]]; } }
+  if (!m) m = s.match(/(-?\d{1,3}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)/);
+  if (!m) { const q = s.match(/(\d{1,3}),(\d{2,})\s*[;\s]\s*(\d{1,3}),(\d{2,})|(\d{1,3}),(\d{2,}),\s+(\d{1,3}),(\d{2,})/);   // kiểu Việt: 11,9404 108,4583
+    if (q) { const g = q[1] ? q.slice(1, 5) : q.slice(5, 9); m = [0, `${g[0]}.${g[1]}`, `${g[2]}.${g[3]}`]; } }
+  if (!m) {
+    if (/goo\.gl|maps\.app/i.test(s)) return {err:'Đây là link rút gọn, app chưa tự đọc được. Cách làm: bấm mở link → trong Google Maps chạm giữ vào đúng chỗ vườn → tọa độ hiện ở ô tìm kiếm phía trên (vd 11.94, 108.45) → chép, dán vào đây. Hoặc bấm "Chọn trên bản đồ".'};
+    return {err:'Không đọc ra tọa độ. Dán dạng 11.9404, 108.4583 hoặc link Google Maps có tọa độ.'};
+  }
+  let lat = +m[1], lng = +m[2];
+  if (Math.abs(lat) > 90 && Math.abs(lng) <= 90) [lat, lng] = [lng, lat];
+  if (!(lat >= 8 && lat <= 24 && lng >= 102 && lng <= 110)) return {err:`Tọa độ ${lat}, ${lng} nằm ngoài Việt Nam. Kiểm tra lại.`};
+  return {lat:+lat.toFixed(6), lng:+lng.toFixed(6)};
+}
+function setLoc(lat, lng, src){
+  sync(); stopGps(); const F = S.F;
+  F.lat = lat; F.lng = lng; F.ss = null; F.src = src; F.gpsT = now(); S.pick = false; S.pickLL = null; S.locAlt = false;
+  if (!F.vung) { const n = nearestVung(lat, lng); if (n) F.vung = n; }
+  const sv = $('#f_vung'); if (sv && F.vung) sv.value = F.vung;   // render() đọc lại ô trên màn hình, nên gán vào ô trước
+  render(); saveDraft(); toast('Đã ghi vị trí vườn');
+}
+function initPick(){
+  const el = $('#pickmap'); if (!el) return;
+  if (!window.L) { el.innerHTML = '<p class="empty">Không tải được bản đồ (chưa có mạng). Dùng cách dán tọa độ.</p>'; return; }
+  const F = S.F, c = S.pickLL || (F.lat != null ? [F.lat, F.lng] : null), vg = D.vung.find(x => x.ten === F.vung);
+  PM = L.map(el).setView(c || (vg ? [vg.lat, vg.lng] : [11.8, 108.3]), c ? 16 : vg ? 13 : 9);
+  const duong = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, crossOrigin:true, attribution:'Powered by Esri'});
+  const veTinh = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, crossOrigin:true, attribution:'Powered by Esri, Maxar'});
+  veTinh.addTo(PM); L.control.layers({'Bản đồ đường':duong, 'Vệ tinh':veTinh}, null, {collapsed:false, position:'topright'}).addTo(PM);
+  let mk = c ? L.marker(c).addTo(PM) : null;
+  PM.on('click', e => { S.pickLL = [e.latlng.lat, e.latlng.lng]; if (mk) mk.setLatLng(e.latlng); else mk = L.marker(e.latlng).addTo(PM); });
 }
 // Bản thật: tự điền xã/tỉnh theo địa giới mới từ file ranh giới xã có sẵn trong app (chạy cả khi mất sóng).
 // Demo: người nhập tự gõ xã/tỉnh (máy chủ OpenStreetMap bị chặn ở VN và tên xã còn cũ).
@@ -422,6 +522,7 @@ function vLoc(){
   <div class="row"><div><label for="fm">Có thu trong tháng</label><select id="fm">${opt(ms.map(m => [m, `Tháng ${+m.slice(5)}/${m.slice(0,4)}`]), f.m, 'Bất kỳ')}</select></div>
   <div><label for="fn">Người nhập</label><select id="fn">${opt(D.nv.map(x => [x.ten,x.ten]), f.n, 'Tất cả')}</select></div></div>
   <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="fk" ${f.con ? 'checked' : ''} style="width:22px;min-height:22px">Ẩn vườn đã thu xong</label>
+  <label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="fl" ${f.lech ? 'checked' : ''} style="width:22px;min-height:22px">Chỉ cây NCC báo ngày thu lệch quá ${LECH} ngày</label>
   <div id="locout"></div>`;
 }
 // skip: bỏ qua một số điều kiện lọc (để bảng tổng hợp vẫn hiện đủ các dòng khi đang chọn một dòng)
@@ -430,7 +531,7 @@ function filtered(skip = []){
   let ms, me; if (on('m')) { const [y,m] = f.m.split('-').map(Number); ms = `${f.m}-01`; me = ymd(new Date(y, m, 0)); }
   const we = f.wk ? ymd(new Date(pd(f.wk).getTime() + 6 * 864e5)) : '';
   return pairs().filter(({v,c}) => (!on('c') || c.loai === f.c) && (!on('v') || v.vung === f.v) && (!on('n') || v.nv === f.n)
-    && (!on('m') || (c.bd <= me && c.kt >= ms)) && (!on('wk') || (c.bd <= we && c.kt >= f.wk)) && (!f.con || c.kt >= t)
+    && (!on('m') || (c.bd <= me && c.kt >= ms)) && (!f.lech || Math.abs(lech(c) ?? 0) > LECH) && (!on('wk') || (c.bd <= we && c.kt >= f.wk)) && (!f.con || c.kt >= t)
     && (!q || v.chu.toLowerCase().includes(q) || String(v.sdt).replace(/\s/g,'').includes(q.replace(/\s/g,''))))
     .sort(SORTS[f.sx || 'ngay'][1]);
 }
@@ -457,7 +558,7 @@ function weekly(P, n){
 const diffD = (a, b) => Math.round((pd(b) - pd(a)) / 864e5);
 function vSum(){
   const f = S.f, mode = f.sum || 'cay';
-  const tabs = `<div class="seg"><button class="${mode === 'cay' ? 'on' : ''}" data-act="sum" data-m="cay">Theo loại cây</button><button class="${mode === 'tuan' ? 'on' : ''}" data-act="sum" data-m="tuan">Theo tuần thu</button></div>`;
+  const tabs = `<div class="seg">${[['cay','Theo loại cây'],['tuan','Theo tuần thu'],['thieu','Thiếu so KH']].map(([k,t]) => `<button class="${mode === k ? 'on' : ''}" data-act="sum" data-m="${k}">${t}</button>`).join('')}</div>`;
   if (mode === 'cay') {
     const P = filtered(['c']), by = {}; P.forEach(p => by[p.c.loai] = (by[p.c.loai] || 0) + p.c.vf);
     const B = Object.entries(by).sort((a,b) => b[1] - a[1]), mx = Math.max(1, ...B.map(b => b[1]));
@@ -465,19 +566,53 @@ function vSum(){
     return tabs + `<p class="mut xs">Tổng số bán cho Việt Farm. Bấm một dòng để xem các vườn của loại cây đó${f.c ? ', bấm lại để bỏ chọn' : ''}.</p>` +
       B.map(b => `<button class="bar ${f.c === b[0] ? 'sel' : ''} ${f.c && f.c !== b[0] ? 'dim' : ''}" data-act="pickc" data-v="${esc(b[0])}"><span>${esc(b[0])}</span><i style="width:${Math.max(2, b[1] / mx * 100)}%;background:${colorOf(b[0])}"></i><b>${tanR(b[1])}</b></button>`).join('');
   }
+  if (mode === 'thieu') return tabs + vThieu();
   const W = weekly(filtered(['wk','m']), 10), mx = Math.max(1, ...W.map(w => w.tot));
   const used = D.cay.filter(x => W.some(w => w.by[x]));
-  return tabs + `<p class="mut xs">Số bán cho Việt Farm ước tính mỗi tuần (chia đều theo số ngày thu của từng vườn). Bấm một tuần để xem các vườn thu trong tuần đó.</p>
+  return tabs + `<p class="mut xs">Số bán cho Việt Farm ước tính mỗi tuần (chia đều theo số ngày thu của từng vườn). Dòng chữ dưới mỗi tuần là số tấn từng sản phẩm. Bấm một tuần để xem các vườn thu trong tuần đó.</p>
     <div class="chips">${used.map(x => `<span><i style="background:${colorOf(x)}"></i>${esc(x)}</span>`).join('')}</div>` +
     W.map(w => `<button class="bar wk ${f.wk === w.s ? 'sel' : ''} ${f.wk && f.wk !== w.s ? 'dim' : ''}" data-act="pickw" data-v="${w.s}"><span>${dm(w.s)}–${dm(w.e)}</span>
-      <i style="width:${w.tot ? Math.max(2, w.tot / mx * 100) : 0}%;background:none;display:flex">${Object.entries(w.by).map(([k,x]) => `<em style="flex:${x};background:${colorOf(k)}"></em>`).join('')}</i><b>${w.tot ? tanR(w.tot) : '—'}</b></button>`).join('');
+      <i style="width:${w.tot ? Math.max(2, w.tot / mx * 100) : 0}%;background:none;display:flex">${Object.entries(w.by).map(([k,x]) => `<em style="flex:${x};background:${colorOf(k)}"></em>`).join('')}</i><b>${w.tot ? tanR(w.tot) : '—'}</b></button>
+      ${w.tot ? `<div class="wkl">${Object.entries(w.by).filter(e => e[1] >= 1).sort((a,b) => b[1] - a[1]).map(([k,x]) => `<span><i style="background:${colorOf(k)}"></i>${esc(k)} <b>${tan(x)}</b></span>`).join('')}<span class="mut">tấn</span></div>` : ''}`).join('');
+}
+/* ---------- Kế hoạch kinh doanh (KHKD) theo tuần và số thiếu ---------- */
+// KH tuần = cộng từng ngày trong tuần (KH tháng của ngày đó ÷ số ngày của tháng). Tuần vắt 2 tháng tự lấy đúng phần mỗi tháng.
+function khTuan(w, ma, vu){
+  const K = D.kh; if (!K || !ma) return null;
+  const regs = vu === 'ALL' ? ['MB','MN'] : [vu];
+  if (!regs.some(r => K[r] && K[r][ma])) return null;
+  let s = 0;
+  for (let d = pd(w.s); ymd(d) <= w.e; d.setDate(d.getDate() + 1)) {
+    const m = d.getMonth(), n = new Date(d.getFullYear(), m + 1, 0).getDate();
+    regs.forEach(r => { const a = K[r] && K[r][ma]; if (a) s += (+a[m] || 0) / n; });
+  }
+  return s;
+}
+const VU = {ALL:'Cả 2 miền', MB:'Miền Bắc', MN:'Miền Nam'};
+function thieuRows(W, vu){
+  const items = D.cay.filter(x => dmOf(x).ma);
+  return W.map(w => ({w, rows:items.map(x => { const k = khTuan(w, dmOf(x).ma, vu); if (k == null) return null; const co = w.by[x] || 0; return {x, ma:dmOf(x).ma, k, co, t:k - co}; }).filter(Boolean)}));
+}
+function vThieu(){
+  const f = S.f, vu = f.vu || 'ALL';
+  if (!D.kh) return `<div class="box w">Chưa có kế hoạch năm. ${isQL() ? 'Vào menu (dấu 3 chấm) → <b>Danh mục cây & kế hoạch năm</b> → tải file kế hoạch.' : 'Nhờ quản lý tải file kế hoạch năm lên app.'}</div>`;
+  const T = thieuRows(weekly(filtered(['wk','m','c']), 10), vu);
+  const nam = D.kh.nam, sau = nam && T.some(b => +b.w.e.slice(0,4) > nam);
+  const seg = `<div class="seg sm2">${Object.entries(VU).map(([k,t]) => `<button class="${vu === k ? 'on' : ''}" data-act="vu" data-m="${k}">${t}</button>`).join('')}</div>`;
+  return seg + `<p class="mut xs">KH = kế hoạch kinh doanh${D.kh.gia ? ' (<b>số giả của bản demo</b>)' : ''}, chia từ tháng ra tuần. Vườn = số các vườn đã khảo sát dự kiến bán cho VF (tổng mọi vườn, chưa chia miền). Thiếu = KH − Vườn: số cần tìm mua thêm. Đơn vị: tấn.${sau ? ` Tuần sang năm ${nam + 1}: tạm dùng kế hoạch ${nam}.` : ''}</p>` +
+    (T.every(b => !b.rows.length) ? '<p class="empty">Các loại cây trong danh mục chưa gắn mã hàng có trong kế hoạch.</p>' :
+    T.map((b, i) => { const tk = b.rows.reduce((s,r) => s + r.k, 0), tc = b.rows.reduce((s,r) => s + r.co, 0), tt = b.rows.reduce((s,r) => s + Math.max(0, r.t), 0);
+      return `<details class="wkd" ${i === 0 ? 'open' : ''}><summary><span>${dm(b.w.s)}–${dm(b.w.e)}</span><b class="${tt >= 1 ? 'red' : 'gr'}">${tt >= 1 ? 'Thiếu ' + tanR(tt) : 'Đủ'}</b></summary>
+      <table class="tb"><tr><th>Loại cây</th><th>KH</th><th>Vườn</th><th>Thiếu</th></tr>
+      ${b.rows.sort((p,q) => q.t - p.t).map(r => `<tr><td>${esc(r.x)}</td><td>${tan(r.k)}</td><td>${tan(r.co)}</td><td class="${r.t >= 1 ? 'red' : 'gr'}">${r.t >= 1 ? tan(r.t) : r.t <= -1 ? 'dư ' + tan(-r.t) : '0'}</td></tr>`).join('')}
+      <tr class="sum"><td>Cộng</td><td>${tan(tk)}</td><td>${tan(tc)}</td><td class="${tt >= 1 ? 'red' : 'gr'}">${tan(tt)}</td></tr></table></details>`; }).join(''));
 }
 function drawLoc(){
   const P = filtered(), out = $('#locout'); if (!out) return;
   const nV = new Set(P.map(p => p.v.id)).size, sl = P.reduce((s,p) => s + p.c.sl, 0), vf = P.reduce((s,p) => s + p.c.vf, 0);
   const f = S.f;
   const chosen = [f.q && `Tìm "${esc(f.q)}"`, f.c && `Cây: ${esc(f.c)}`, f.v && `Vùng: ${esc(f.v)}`, f.m && `Tháng ${+f.m.slice(5)}/${f.m.slice(0,4)}`,
-    f.n && `Người nhập: ${esc(f.n)}`, f.wk && `Tuần ${dm(f.wk)}`].filter(Boolean);
+    f.n && `Người nhập: ${esc(f.n)}`, f.wk && `Tuần ${dm(f.wk)}`, f.lech && 'Lệch ngày thu'].filter(Boolean);
   out.innerHTML = `<div class="m3"><div><span class="mut xs">Số vườn</span><b>${nV}</b></div><div><span class="mut xs">Dự kiến</span><b>${tan(sl)}</b><span class="xs mut">tấn</span></div><div><span class="mut xs">Bán cho VF</span><b>${tan(vf)}</b><span class="xs mut">tấn</span></div></div>
   <h2>Tổng hợp</h2>${vSum()}
   ${isQL() ? `<div style="margin:14px 0"><button class="btn2" data-act="xlsx">${I.dl}Tải Excel (${P.length} dòng)</button></div>` : ''}
@@ -487,24 +622,104 @@ function drawLoc(){
   <div class="box ${chosen.length ? 'w' : 'ok'} sm" style="margin-top:10px">${chosen.length ? `Đang lọc: ${chosen.join(' · ')} <button class="x" data-act="clearall" style="color:inherit;text-decoration:underline">Bỏ hết lọc</button>` : 'Đang xem tất cả vườn'}${f.con ? ' · ẩn vườn đã thu xong' : ''}</div>
   ${P.length ? P.map(p => card(p.v, p.c, p.c.kt < today() ? 'đã thu xong' : '')).join('') : '<p class="empty">Không có vườn nào khớp bộ lọc.</p>'}`;
 }
+function loadXLSX(){ return window.XLSX ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'xlsx.full.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function exportX(){
   const P = filtered();
   const rows = P.map(({v,c}) => ({'Mã vườn':v.id, 'Chủ vườn':v.chu, 'SĐT':v.sdt, 'Vùng':v.vung, 'Xã/phường':v.xa, 'Tỉnh':v.tinh, 'Vĩ độ':v.lat, 'Kinh độ':v.lng,
     'Diện tích (ha)':v.dt,
     ...Object.fromEntries(CF.map(f => [f.t, f.type === 'date' ? dmy(c[f.k]) : f.type === 'num' ? (c[f.k] || (['sl','vf'].includes(f.k) ? 0 : '')) : (c[f.k] ?? '')])),
+    'Thu dự kiến (theo ngày trồng)':duKien(c) ? dmy(duKien(c).bd) : '', 'Lệch ngày thu (+ trễ, − sớm)':lech(c) ?? '',
     'Người nhập':v.nv, 'Ngày nhập':dmy(v.ngay), 'Bản đồ':`https://maps.google.com/?q=${v.lat},${v.lng}`}));
   const name = `Khao_sat_vuon_${today()}`;
   try {
-    if (!window.XLSX) { toast('Đang chuẩn bị file Excel…'); await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'xlsx.full.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+    if (!window.XLSX) toast('Đang chuẩn bị file Excel…'); await loadXLSX();
     const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new();
     ws['!cols'] = Object.keys(rows[0] || {a:1}).map(k => ({wch: Math.max(10, k.length + 2)}));
-    XLSX.utils.book_append_sheet(wb, ws, 'Vườn'); XLSX.writeFile(wb, name + '.xlsx'); toast('Đã tải file Excel về thư mục Tải xuống');
+    XLSX.utils.book_append_sheet(wb, ws, 'Vườn');
+    // Sheet theo tuần: hàng = tuần, cột = loại cây (tấn bán cho VF)
+    const W = weekly(filtered(['wk','m']), 10), cs = D.cay.filter(x => W.some(w => w.by[x]));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(W.map(w => ({'Tuần':`${dmy(w.s)} - ${dmy(w.e)}`, ...Object.fromEntries(cs.map(x => [x + ' (tấn)', +((w.by[x] || 0) / 1000).toFixed(2)])), 'Tổng (tấn)':+(w.tot / 1000).toFixed(2)}))), 'Theo tuần');
+    if (D.kh) { const vu = S.f.vu || 'ALL', T = thieuRows(weekly(filtered(['wk','m','c']), 10), vu);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(T.flatMap(b => b.rows.map(r => ({'Tuần':`${dmy(b.w.s)} - ${dmy(b.w.e)}`, 'Miền':VU[vu], 'Loại cây':r.x, 'Mã hàng':r.ma, 'KH (tấn)':+(r.k / 1000).toFixed(2), 'Vườn (tấn)':+(r.co / 1000).toFixed(2), 'Thiếu (tấn)':+(Math.max(0, r.t) / 1000).toFixed(2)})))), 'Thiếu so KH'); }
+    XLSX.writeFile(wb, name + '.xlsx'); toast('Đã tải file Excel về thư mục Tải xuống');
   } catch(e) {
     const H = Object.keys(rows[0] || {}), q = x => { let s = String(x ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
     const csv = '﻿' + [H.map(q).join(','), ...rows.map(r => H.map(h => q(r[h])).join(','))].join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = name + '.csv'; a.click();
     toast('Đã tải file .csv (mở bằng Excel được)');
   }
+}
+
+/* ---------- Danh mục cây & kế hoạch năm (chỉ quản lý) ---------- */
+function vDM(){
+  const K = D.kh, m = new Date().getMonth(), nMa = r => K && K[r] ? Object.keys(K[r]).length : 0;
+  const khBox = K ? `<div class="box ${K.gia ? 'w' : 'ok'} sm">Đang dùng: <b>${esc(K.file)}</b>${K.luc ? ` · đọc lúc ${esc(K.luc)}` : ''}<br>${nMa('MB')} mã Miền Bắc · ${nMa('MN')} mã Miền Nam${K.nam ? ` · năm ${K.nam}` : ''}${K.gia ? '<br>Đây là số giả để xem thử. Tải file thật để thay.' : ''}</div>`
+    : '<div class="box w sm">Chưa có kế hoạch năm.</div>';
+  const kt = (r, ma) => K && K[r] && K[r][ma] ? tan(K[r][ma][m]) : '—';
+  return `<h2>Kế hoạch kinh doanh năm</h2>${khBox}
+  <label class="btn" style="margin:0 0 6px">${I.dl}Tải file kế hoạch năm (Excel)<input type="file" accept=".xlsx,.xls,.xlsm" data-kh hidden></label>
+  <p class="mut xs">Chọn nguyên file <b>BC_THU_MUA_2026.xlsx</b> (hoặc file Kế hoạch kinh doanh), không cần sửa gì. App tự đọc sheet <b>KHKD MB</b> và <b>KHKD MN</b>: cột Mã hàng và KHKD T1…T12 (kg). Có kế hoạch mới thì tải lại file, số cũ được thay.${DEMO ? ' Bản demo: file chỉ đọc và lưu trên máy này, không gửi đi đâu.' : ''}</p>
+  <h2>Loại cây</h2>
+  <p class="mut xs">Mã hàng: để khớp với kế hoạch. Số ngày từ trồng đến thu và số ngày thu kéo dài: để app tính ngày thu dự kiến từ ngày trồng. Số ghi "tạm" là số tham khảo chung, nên sửa theo thực tế vùng mình. Sửa xong tự lưu.</p>
+  ${D.cay.map((x, i) => { const d = dmOf(x), ten = K && d.ma && K.ten[d.ma];
+    return `<div class="crop"><div class="ct"><b>${esc(x)}</b>${d.tam ? '<span class="tag o">số ngày tạm</span>' : ''}</div>
+    <div class="row"><div><label for="dm${i}ma">Mã hàng</label><input id="dm${i}ma" data-dm="${i}:ma" value="${esc(d.ma)}" placeholder="vd RQ0206" autocapitalize="characters"></div>
+    <div><label>KH tháng ${m + 1} (tấn)</label><p class="sm" style="margin:10px 0 0">Bắc ${kt('MB', d.ma)} · Nam ${kt('MN', d.ma)}</p></div></div>
+    ${d.ma && K && !ten && !K.MB[d.ma] && !K.MN[d.ma] ? '<p class="xs red" style="margin:4px 0 0">Mã này không có trong kế hoạch đang dùng.</p>' : ten ? `<p class="xs mut" style="margin:4px 0 0">Trong kế hoạch: ${esc(ten)}</p>` : ''}
+    <div class="row"><div><label for="dm${i}td">Trồng → thu (ngày)</label><input id="dm${i}td" data-dm="${i}:td" inputmode="numeric" value="${esc(d.td)}"></div>
+    <div><label for="dm${i}tk">Thu kéo dài (ngày)</label><input id="dm${i}tk" data-dm="${i}:tk" inputmode="numeric" value="${esc(d.tk)}"></div></div></div>`; }).join('')}
+  <h2>Thêm loại cây</h2>
+  <input id="dmnew" list="khlist" placeholder="Gõ tên hoặc chọn từ kế hoạch" autocomplete="off">
+  <datalist id="khlist">${K ? Object.entries(K.ten).map(([ma, t]) => `<option value="${esc(ma)} · ${esc(t)}">`).join('') : ''}</datalist>
+  <button class="btn2" data-act="dmadd">${I.plus}Thêm loại cây</button>`;
+}
+function dmSet(t){
+  const [i, k] = t.dataset.dm.split(':'), x = D.cay[+i]; if (!x) return;
+  const d = D.dm[x] || (D.dm[x] = {ma:'', td:'', tk:''});
+  if (k === 'ma') d.ma = t.value.trim().toUpperCase();
+  else { const n = num(t.value); d[k] = n > 0 ? n : ''; d.tam = false; }
+  if (save()) { toast('Đã lưu danh mục'); render(); }
+}
+function dmAdd(){
+  const v = ($('#dmnew') && $('#dmnew').value || '').trim(); if (!v) { toast('Gõ tên loại cây trước'); return; }
+  const m = v.match(/^([A-Z]{2}\d{3,})\s*·\s*(.+)$/i), ten = m ? m[2].trim() : v, ma = m ? m[1].toUpperCase() : '';
+  if (D.cay.some(x => x.toLowerCase() === ten.toLowerCase())) { toast('Loại cây này đã có'); return; }
+  D.cay.push(ten); D.dm[ten] = {ma, td:'', tk:''};
+  if (save()) { toast(`Đã thêm ${ten}. Nhập số ngày trồng → thu cho cây này.`, 5000); render(); }
+}
+// Đọc file kế hoạch: mọi sheet có cột "Mã hàng" và đủ 12 cột tháng (KHKD T1…T12 / T1…T12). Miền lấy theo cột Vùng hoặc tên sheet (MB/Bắc, MN/Nam).
+// Cùng mã xuất hiện nhiều dòng (vd nhóm CORE và B2B) thì cộng lại. Chỉ lấy hàng tính bằng kg.
+async function importKH(file){
+  try {
+    toast('Đang đọc file kế hoạch…', 8000); await loadXLSX();
+    const wb = XLSX.read(await file.arrayBuffer(), {type:'array'});
+    const kh = {MB:{}, MN:{}, ten:{}, file:file.name, luc:now(), nam:+((file.name.match(/20\d\d/) || [])[0]) || new Date().getFullYear()};
+    let nr = 0, bo = 0;
+    wb.SheetNames.forEach(sn => {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, raw:true, defval:null});
+      const isMa = x => /^m[ãa]\s*h[àa]ng$/i.test(String(x ?? '').trim());
+      const hi = rows.slice(0, 15).findIndex(r => r && r.some(isMa)); if (hi < 0) return;
+      const H = rows[hi].map(x => String(x ?? '').trim()), mc = {};
+      H.forEach((x, j) => { const q = x.match(/^(?:KHKD|FC|SL)?\s*T\s*0?(\d{1,2})$/i); if (q && +q[1] >= 1 && +q[1] <= 12 && mc[+q[1]] == null) mc[+q[1]] = j; });
+      if (Object.keys(mc).length < 12) return;
+      const cMa = H.findIndex(isMa), cTen = H.findIndex(x => /^t[êe]n\s*h[àa]ng$/i.test(x)), cDvt = H.findIndex(x => /^[đd]vt$/i.test(x)), cVung = H.findIndex(x => /^v[ùu]ng$/i.test(x));
+      const vs = /\bMB\b|B[ẮA]C/i.test(sn) ? 'MB' : /\bMN\b|NAM/i.test(sn) ? 'MN' : null;
+      rows.slice(hi + 1).forEach(r => {
+        if (!r) return; const ma = String(r[cMa] ?? '').trim().toUpperCase(); if (!/^[A-Z]{2}\d{3,}$/.test(ma)) return;
+        if (cDvt >= 0 && r[cDvt] && !/^kg$/i.test(String(r[cDvt]).trim())) { bo++; return; }
+        const cv = cVung >= 0 ? String(r[cVung] ?? '').trim().toUpperCase() : '', vu = /^(MB|MN)$/.test(cv) ? cv : vs; if (!vu) return;
+        const a = kh[vu][ma] || (kh[vu][ma] = Array(12).fill(0));
+        for (let m = 1; m <= 12; m++) a[m - 1] += Number(r[mc[m]]) || 0;
+        if (cTen >= 0 && r[cTen]) kh.ten[ma] = String(r[cTen]).trim(); nr++;
+      });
+    });
+    if (!nr) { toast('Không thấy sheet kế hoạch trong file này (cần cột "Mã hàng" và KHKD T1…T12). Chọn đúng file BC_THU_MUA hoặc Kế hoạch kinh doanh.', 9000); return; }
+    const old = D.kh; D.kh = kh;
+    if (!save()) { D.kh = old; return; }
+    const thieu = D.cay.filter(x => dmOf(x).ma && !kh.MB[dmOf(x).ma] && !kh.MN[dmOf(x).ma]);
+    toast(`Đã đọc kế hoạch: ${Object.keys(kh.MB).length} mã Bắc, ${Object.keys(kh.MN).length} mã Nam${bo ? ` (bỏ ${bo} dòng không tính bằng kg)` : ''}.${thieu.length ? ` Chưa khớp mã: ${thieu.join(', ')}.` : ''}`, 8000);
+    render();
+  } catch(e) { toast('Không đọc được file này. Mở thử bằng Excel xem file có lỗi không.', 7000); }
 }
 
 /* ---------- Bản đồ ---------- */
@@ -574,7 +789,7 @@ document.addEventListener('click', e => {
   if (t.dataset.open) { e.preventDefault(); S.menu = false; S.open = t.dataset.open; go(); window.scrollTo(0,0); return; }
   if (t.dataset.tab) {
     if (S.tab === 'them') { sync(); saveDraft(); }
-    stopGps(); S.menu = false; S.open = null; S.tab = t.dataset.tab; go(); window.scrollTo(0,0); return;
+    stopGps(); S.pick = false; S.menu = false; S.open = null; S.tab = t.dataset.tab; go(); window.scrollTo(0,0); return;
   }
   const a = t.dataset.act;
   if (a === 'login') doLogin();
@@ -589,7 +804,7 @@ document.addEventListener('click', e => {
   else if (a === 'edit') {
     const v = vById(t.dataset.id); if (!v) return;
     if (hasDraft(S.F)) { toast('Đang có vườn mới nhập dở. Lưu vườn đó, hoặc bấm "Bỏ phần đang nhập", rồi mới sửa vườn khác.', 6000); S.open = null; S.tab = 'them'; go(); return; }
-    S.F = JSON.parse(JSON.stringify({id:v.id, chu:v.chu, sdt:v.sdt, nosdt:!!v.nosdt, dt:String(v.dt ?? '').replace('.', ','), vung:v.vung, xa:v.xa, tinh:v.tinh, lat:v.lat, lng:v.lng, ss:v.ss, anh:v.anh, cay:v.cay.map(c => ({...blankCay(), ...c}))}));
+    S.F = JSON.parse(JSON.stringify({id:v.id, chu:v.chu, sdt:v.sdt, nosdt:!!v.nosdt, dt:String(v.dt ?? '').replace('.', ','), vung:v.vung, xa:v.xa, tinh:v.tinh, lat:v.lat, lng:v.lng, ss:v.ss, src:v.src, anh:v.anh, cay:v.cay.map(c => ({...blankCay(), ...c}))}));
     S.open = null; S.tab = 'them'; go(); window.scrollTo(0,0);
   }
   else if (a === 'cancelf') { stopGps(); const id = S.F.id; S.F = null; S.open = id; go(); }
@@ -602,9 +817,16 @@ document.addEventListener('click', e => {
   else if (a === 'delimg') { sync(); S.F.anh.splice(+t.dataset.i, 1); render(); }
   else if (a === 'savef') { if (t.dataset.busy) return; t.dataset.busy = 1; try { saveF(); } finally { if (t.isConnected) delete t.dataset.busy; } }
   else if (a === 'sum') { S.f.sum = t.dataset.m; drawLoc(); }
+  else if (a === 'vu') { S.f.vu = t.dataset.m; drawLoc(); }
+  else if (a === 'altloc') S.locAlt = !t.parentElement.open;
+  else if (a === 'lluse') { const r = parseLL($('#llin') && $('#llin').value); if (r.err) $('#llerr').innerHTML = `<div class="box e sm">${r.err}</div>`; else setLoc(r.lat, r.lng, 'dan'); }
+  else if (a === 'pick') { sync(); stopGps(); S.pick = true; S.pickLL = null; render(); const e = $('#gps'); if (e) e.scrollIntoView({block:'start'}); }
+  else if (a === 'pickno') { S.pick = false; S.pickLL = null; render(); }
+  else if (a === 'pickok') { if (!S.pickLL) { toast('Chạm lên bản đồ vào chỗ vườn trước'); return; } setLoc(+S.pickLL[0].toFixed(6), +S.pickLL[1].toFixed(6), 'bd'); }
+  else if (a === 'dmadd') dmAdd();
   else if (a === 'pickc') { S.f.c = S.f.c === t.dataset.v ? '' : t.dataset.v; const s = $('#fc'); if (s) s.value = S.f.c; drawLoc(); }
   else if (a === 'pickw') { S.f.wk = S.f.wk === t.dataset.v ? '' : t.dataset.v; drawLoc(); }
-  else if (a === 'clearall') { Object.assign(S.f, {c:'', v:'', m:'', n:'', q:'', wk:''}); render(); }
+  else if (a === 'clearall') { Object.assign(S.f, {c:'', v:'', m:'', n:'', q:'', wk:'', lech:false}); render(); }
   else if (a === 'tofilter') window.scrollTo({top:0, behavior:'smooth'});
   else if (['xoa','khoiphuc','xoahan'].includes(a)) { const v = vById(t.dataset.id); if (v && (a === 'xoa' ? canEdit(v) : isQL())) delAct(t, v); }
   else if (a === 'xlsx') exportX();
@@ -619,9 +841,14 @@ document.addEventListener('change', e => {
   else if (t.id === 'f_nosdt') { sync(); S.F.nosdt = t.checked; if (t.checked) S.F.sdt = ''; render(); }
   else if (['fc','fv','fm','fn'].includes(t.id)) { S.f[{fc:'c',fv:'v',fm:'m',fn:'n'}[t.id]] = t.value; drawLoc(); }
   else if (t.id === 'fk') { S.f.con = t.checked; drawLoc(); }
+  else if (t.id === 'fl') { S.f.lech = t.checked; drawLoc(); }
   else if (t.id === 'fsx') { S.f.sx = t.value; drawLoc(); const h = $('#dsv'); if (h) h.scrollIntoView({block:'start'}); }
-  else if (t.matches('[data-c$=":loai"]')) { sync(); const i = t.dataset.c.split(':')[0], b = $(`#crop${i} .ct b`); if (b) b.textContent = `Cây ${+i + 1}${t.value ? ': ' + t.value : ''}`; }
+  else if (t.matches('[data-c$=":loai"]')) { sync(); const i = t.dataset.c.split(':')[0], b = $(`#crop${i} .ct b`); if (b) b.textContent = `Cây ${+i + 1}${t.value ? ': ' + t.value : ''}`; updDk(i); }
+  else if (t.matches('[data-c$=":nt"],[data-c$=":bd"]')) { sync(); updDk(t.dataset.c.split(':')[0]); }
+  else if (t.matches('[data-dm]')) dmSet(t);
+  else if (t.matches('[data-kh]') && t.files.length) importKH(t.files[0]);
 });
+function updDk(i){ const e = $(`#dk${i}`); if (e && S.F && S.F.cay[i]) e.innerHTML = dkText(S.F.cay[i]); }
 // Bấm nút chụp/chọn ảnh: lưu nháp ngay (máy yếu có thể tắt trang khi mở máy ảnh).
 document.addEventListener('pointerdown', e => { if (e.target.closest('label.btn2') && S.F) { sync(); saveDraft(); } });
 let draftT = null;
