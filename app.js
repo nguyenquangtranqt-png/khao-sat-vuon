@@ -3,7 +3,7 @@
 // Link máy chủ (Google Apps Script, dữ liệu về Google Sheet của Việt Farm). Để trống = chạy bản demo: số giả, lưu trên máy.
 const API = 'https://script.google.com/macros/s/AKfycbyjL9Q5uMqmNg4nGmCNiURBuxQElXrymMkj30TbqJFC2cNKZZjVeWuCR7zz9fR9WlGM/exec';
 const DEMO = !API;
-const VER = (DEMO ? 'demo ' : '') + '2.2 (18/12/2026)';
+const VER = (DEMO ? 'demo ' : '') + '2.3 (18/12/2026)';
 const KEY = DEMO ? 'ksv_demo_v1' : 'ksv_v2', UKEY = DEMO ? 'ksv_user' : 'ksv_ma';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -324,7 +324,7 @@ function render(){
   if (S.F && $('[data-f]')) sync();
   if (M) { M.remove(); M = null; }
   if (PM) { PM.remove(); PM = null; }
-  if (!S.u) { $('#app').innerHTML = vLogin(); setTimeout(() => $('#pin') && $('#pin').focus(), 50); return; }
+  if (!S.u) { S.loginT = Date.now(); $('#app').innerHTML = vLogin(); setTimeout(() => $('#pin') && $('#pin').focus(), 50); return; }
   let title, body;
   if (S.open) { const v = vById(S.open), ok = v && visible(v) && (!v.xoa || isQL()); title = ok ? v.chu : 'Vườn'; body = ok ? vDetail(v) : '<p class="empty">Vườn này đã bị xóa.</p>'; }
   else if (S.tab === 'rac' && isQL()) { title = 'Thùng rác'; body = vRac(); }
@@ -1211,7 +1211,8 @@ document.addEventListener('input', e => {
   if (e.target.id === 'fq') { S.f.q = e.target.value; drawLoc(); }
   if (e.target.id === 'tkq' && !e.isComposing) { S.tkq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#tkq'); if (n) { n.focus(); n.setSelectionRange(p, p); } }
   if (e.target.matches('[data-cq]')) cqShow(+e.target.dataset.cq, e.target.value);
-  if (e.target.id === 'pin') { const p = e.target.value;
+  // Đủ số thì tự vào, TRỪ khi số hiện ra ngay lúc vừa mở màn đăng nhập (trình duyệt tự điền mã cũ): khi đó phải bấm "Vào app".
+  if (e.target.id === 'pin' && e.isTrusted && e.inputType && e.inputType !== 'insertReplacementText' && Date.now() - (S.loginT || 0) > 1500) { const p = e.target.value;
     if (p.length === 6 || (DEMO && p.length === 4 && D.nv.some(n => !n.ncc && n.pin === p) && !nccList().some(n => n.pin.startsWith(p)))) doLogin(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pin') doLogin(); });
