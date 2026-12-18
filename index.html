@@ -114,6 +114,10 @@ details.alt{margin:12px 0 4px}details.alt summary{color:var(--gt);font-weight:60
 <body>
 <div id="app"><p style="text-align:center;margin-top:40vh">Đang mở app…</p></div>
 <div id="toast" role="status"></div>
+<script>
+// Máy quá cũ (trình duyệt không hiểu cách viết mới) thì báo rõ, khỏi đứng mãi ở "Đang mở app…"
+try { new Function('var a; return a?.b ?? 1'); } catch (e) { document.getElementById('app').innerHTML = '<p style="text-align:center;margin:30vh 20px 0;font-size:18px">Trình duyệt trên máy này quá cũ, app không chạy được.<br><br>Cập nhật Chrome (Android) / iOS, hoặc dùng máy khác.<br>Cần giúp: gọi 0353 484 914.</p>'; }
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="app.js"></script>
 </body>

@@ -3,7 +3,7 @@
 // Link máy chủ (Google Apps Script, dữ liệu về Google Sheet của Việt Farm). Để trống = chạy bản demo: số giả, lưu trên máy.
 const API = 'https://script.google.com/macros/s/AKfycbyjL9Q5uMqmNg4nGmCNiURBuxQElXrymMkj30TbqJFC2cNKZZjVeWuCR7zz9fR9WlGM/exec';
 const DEMO = !API;
-const VER = (DEMO ? 'demo ' : '') + '2.0 (18/12/2026)';
+const VER = (DEMO ? 'demo ' : '') + '2.1 (18/12/2026)';
 const KEY = DEMO ? 'ksv_demo_v1' : 'ksv_v2', UKEY = DEMO ? 'ksv_user' : 'ksv_ma';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,7 +15,10 @@ const pd = s => { const [a,b,c] = String(s).split('-').map(Number); return new D
 const dm = s => s ? `${s.slice(8,10)}/${s.slice(5,7)}` : '';
 const dmy = s => s ? `${s.slice(8,10)}/${s.slice(5,7)}/${s.slice(0,4)}` : '';
 const diff = s => Math.round((pd(s) - pd(today())) / 864e5);
-const num = v => { const n = Number(String(v ?? '').replace(/\s/g,'').replace(/\./g,'').replace(',', '.')); return isFinite(n) ? n : 0; };
+// Số: "12.000" / "12000" = mười hai nghìn; "2,5" / "2.5" = hai phẩy năm
+const num = v => { let s = String(v ?? '').replace(/\s/g,'');
+  if (s.includes(',')) s = s.replace(/\./g,'').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g,'');
+  const n = Number(s); return isFinite(n) ? n : 0; };
 // Số thập phân (diện tích): "1,5" hay "1.5" đều là 1,5
 const numDec = v => { const s = String(v ?? '').trim().replace(/\s/g,'').replace(',', '.'); const n = Number(s); return s && isFinite(n) ? n : 0; };
 const fmt = n => Math.round(Number(n)||0).toLocaleString('vi-VN');
@@ -104,6 +107,7 @@ function load(){
   // Dữ liệu từ bản cũ (chưa có danh mục cây / kế hoạch): bổ sung, không đụng số vườn.
   if (!D.dm) D.dm = {};
   if (!Array.isArray(D.q) || D.q.some(x => typeof x !== 'object')) D.q = [];
+  if (!Array.isArray(D.hong)) D.hong = [];
   D.cay.forEach(x => { if (!D.dm[x]) D.dm[x] = DM_DEF[x] ? {...DM_DEF[x], tam:true} : {ma:'', td:'', tk:''}; });
   if (!D.kh && DEMO) D.kh = fakeKH();
   // Bản 1.7: thêm danh sách sản phẩm cho NCC và tài khoản NCC giả.
@@ -114,6 +118,37 @@ function load(){
 const newId = p => p + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(D)); return true; } catch(e) { toast('Bộ nhớ máy đầy: bớt ảnh rồi lưu lại'); return false; } }
 const vById = id => D.vuon.find(v => v.id === id);
+
+/* ---------- Ảnh chờ gửi: cất trong IndexedDB (kho lớn của trình duyệt), localStorage chỉ ghi "idb:mã" ----------
+   localStorage chỉ ~5 MB, vài vườn có ảnh lúc mất sóng là đầy. Máy không có IndexedDB thì để ảnh như cũ. */
+const IMG = {};
+let idbP = null;
+function idbOpen(){ return idbP || (idbP = new Promise((ok, no) => { try { const r = indexedDB.open('ksv_anh', 1); r.onupgradeneeded = () => r.result.createObjectStore('a'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch(e) { no(e); } })); }
+async function idbDo(mode, fn){ const db = await idbOpen(); return new Promise((ok, no) => { const tx = db.transaction('a', mode), rq = fn(tx.objectStore('a')); tx.oncomplete = () => ok(rq && rq.result); tx.onerror = () => no(tx.error); tx.onabort = () => no(tx.error); }); }
+const anhSrc = a => String(a).startsWith('idb:') ? (IMG[a.slice(4)] || '') : a;
+async function anhCat(data){ const k = newId('A'); try { await idbDo('readwrite', st => st.put(data, k)); IMG[k] = data; return 'idb:' + k; } catch(e) { return data; } }
+async function anhLay(a){ const k = a.slice(4); if (IMG[k]) return IMG[k]; try { const d = await idbDo('readonly', st => st.get(k)); if (d) IMG[k] = d; return d || ''; } catch(e) { return ''; } }
+function anhRefs(){
+  const R = new Set(), add = L => (L || []).forEach(a => { if (String(a).startsWith('idb:')) R.add(a.slice(4)); });
+  D.vuon.forEach(v => add(v.anh)); D.q.forEach(o => o.v && add(o.v.anh)); (D.hong || []).forEach(h => h.v && add(h.v.anh)); if (S.F) add(S.F.anh);
+  try { const d = JSON.parse(localStorage.getItem(KEY + '_nhap')); if (d) add(d.anh); } catch(e) {}
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('ksv_cho_')) { const c = JSON.parse(localStorage.getItem(k)); (c.q || []).forEach(o => o.v && add(o.v.anh)); (c.hong || []).forEach(h => h.v && add(h.v.anh)); } } } catch(e) {}
+  return R;
+}
+// Mở app: nạp ảnh đang chờ vào bộ nhớ để hiện lên, xóa ảnh không còn ai dùng.
+async function anhNap(){
+  if (!window.indexedDB) return;
+  try {
+    const R = anhRefs(), keys = await idbDo('readonly', st => st.getAllKeys());
+    for (const k of keys || []) { if (R.has(k)) await anhLay('idb:' + k); else await idbDo('readwrite', st => st.delete(k)); }
+    if (R.size && S.u) render();
+  } catch(e) {}
+}
+// Ảnh đã lên Drive: thay "idb:mã" bằng link ở mọi chỗ, rồi xóa bản trên máy.
+function anhThay(a, url){
+  const f = L => { if (L) for (let i = 0; i < L.length; i++) if (L[i] === a) L[i] = url; };
+  D.vuon.forEach(v => f(v.anh)); D.q.forEach(o => o.v && f(o.v.anh)); (D.hong || []).forEach(h => h.v && f(h.v.anh)); if (S.F) f(S.F.anh);
+}
 
 /* ---------- Gửi / nhận với máy chủ (bản thật) ----------
    Mọi thay đổi (lưu vườn, xóa, danh mục…) xếp vào hàng chờ D.q, lưu trên máy trước, rồi gửi lần lượt.
@@ -141,26 +176,39 @@ let flushing = false;
 async function flush(){
   if (flushing || !D.q.length) { updPill(); return; }
   if (DEMO) { if (!S.off) { D.q = []; save(); } updPill(); return; }
-  flushing = true; let n = 0;
+  flushing = true; let n = 0, hong = false;
   try {
     while (D.q.length) {
       const op = D.q[0];
       try { await sendOp(op); D.q.shift(); save(); n++; }
       catch(e) {
-        if (e.k === 'mang') break;                          // mất sóng: để nguyên, lát gửi lại
-        if (e.k === 'ma') return;                           // bị đăng xuất
-        D.q.shift(); save(); toast('Không lưu được lên máy chủ: ' + e.message, 9000);   // bị từ chối (sai quyền…): bỏ thao tác này
+        if (e.k === 'mang' || e.k === 'cham') break;        // mất sóng / đang tạm khóa: để nguyên, lát gửi lại
+        if (e.k === 'ma') return;                           // bị đăng xuất (hàng chờ được cất lại, đăng nhập lại thì gửi tiếp)
+        if (e.k === 'tam' && (op.thu = (op.thu || 0) + 1) < 8) { save(); break; }   // máy chủ trục trặc tạm: thử lại sau
+        // Bị từ chối hẳn (sai quyền, vườn vừa có người khác sửa…): cất bản của người nhập vào "chưa lưu được" để mở lại, không bỏ mất.
+        D.q.shift(); hongThem(op, e.message); save(); hong = true;
+        toast('Có 1 lần lưu chưa được Việt Farm nhận. Xem dòng đỏ ở màn hình Sắp thu.', 9000);
       }
     }
   } finally { flushing = false; updPill(); }
-  if (n && !D.q.length) { if (!S.F || S.tab !== 'them') render(); }
+  if (hong && !D.q.length) { taiVe(); return; }
+  if ((n || hong) && !D.q.length) { if (!S.F || S.tab !== 'them') render(); }
+}
+function hongThem(op, tb){
+  if (op.act !== 'luu' || !op.v) return;
+  D.hong = (D.hong || []).concat([{t:now(), id:op.v.id, chu:op.v.chu, tb, ghi:op.ghi || [], v:op.v, moi:!!op.moi}]).slice(-20);
 }
 async function sendOp(op){
   if (op.act === 'luu') {
     // Ảnh gửi riêng từng tấm trước, máy chủ trả về link ảnh trên Google Drive
     for (let i = 0; i < op.v.anh.length; i++) {
-      const a = op.v.anh[i];
-      if (String(a).startsWith('data:')) { const j = await api('anh', {id:op.v.id, data:a}); op.v.anh[i] = j.url; save(); }
+      const a = String(op.v.anh[i]);
+      if (a.startsWith('idb:')) {
+        const data = await anhLay(a);
+        if (!data) { op.v.anh.splice(i--, 1); save(); continue; }   // ảnh trên máy đã mất (bị xóa dữ liệu): bỏ ảnh đó, vẫn gửi vườn
+        const j = await api('anh', {id:op.v.id, data}); anhThay(a, j.url); save();
+        delete IMG[a.slice(4)]; idbDo('readwrite', st => st.delete(a.slice(4))).catch(() => {});
+      } else if (a.startsWith('data:')) { const j = await api('anh', {id:op.v.id, data:a}); op.v.anh[i] = j.url; save(); }
     }
   }
   const j = await api(op.act, op);
@@ -176,12 +224,24 @@ async function taiVe(bao){
   try {
     const j = await api('tai');
     ['vuon','nv','cay','dm','sp','vung','kh'].forEach(k => { if (j[k] !== undefined) D[k] = j[k]; });
+    // Trong lúc chờ số về mà người dùng vừa lưu/xóa: áp lại, để vườn vừa lưu không biến mất trên máy.
+    D.q.forEach(o => {
+      if (o.act === 'luu' && o.v) { const k = D.vuon.findIndex(x => x.id === o.v.id), old = k >= 0 ? D.vuon[k] : null, nv = {...o.v, ls:old ? old.ls : []}; if (old && old.xoa) nv.xoa = old.xoa; if (k >= 0) D.vuon[k] = nv; else D.vuon.push(nv); }
+      else if (o.act === 'xoa') { const v = vById(o.id); if (v) v.xoa = {ai:S.u.ten, t:now()}; }
+      else if (o.act === 'khoiphuc') { const v = vById(o.id); if (v) delete v.xoa; }
+      else if (o.act === 'xoahan') D.vuon = D.vuon.filter(x => x.id !== o.id);
+    });
     D.me = j.u; S.u = j.u; taiLuc = Date.now(); save();
     if (!(S.F && S.tab === 'them' && !S.open)) render(); else updPill();
     if (bao) toast('Đã lấy số mới nhất');
   } catch(e) { if (bao && e.k !== 'ma') toast(e.message, 6000); }
 }
 function dangXuat(tb){
+  // Còn phần chưa gửi (vd quản lý vừa đổi mã): cất riêng theo tên, đăng nhập lại đúng tên là gửi tiếp, không mất.
+  if (!DEMO && D.me && (D.q.length || (D.hong || []).length)) {
+    try { const k = 'ksv_cho_' + D.me.ten, c = JSON.parse(localStorage.getItem(k) || 'null') || {q:[], hong:[]};
+      localStorage.setItem(k, JSON.stringify({q:c.q.concat(D.q), hong:(c.hong || []).concat(D.hong || [])})); } catch(e) {}
+  }
   stopGps(); S.u = null; S.ma = ''; S.menu = false; S.open = null; S.F = null;
   try { localStorage.removeItem(UKEY); localStorage.removeItem(KEY + '_nhap'); if (!DEMO) localStorage.removeItem(KEY); } catch(x) {}
   if (!DEMO) load();
@@ -219,10 +279,10 @@ function vLogin(){
   return `<div class="login"><div class="logo">${I.leaf}</div><h1>Khảo sát vườn</h1><p class="mut" style="margin:0">Việt Farm</p>
   <label for="pin" style="margin-top:28px">Nhập mã đăng nhập</label>
   <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
-  <p class="mut xs" style="margin:4px 0 0">Nhân viên Việt Farm: 4 số · Nhà cung cấp: 6 số</p>
+  <p class="mut xs" style="margin:4px 0 0">${DEMO ? 'Nhân viên Việt Farm: 4 số · Nhà cung cấp: 6 số' : 'Gồm 6 chữ số'}</p>
   <p id="perr" class="err"></p>
   <button class="btn" data-act="login">Vào app</button>
-  ${!DEMO ? '<p class="hint">Mã do Việt Farm cấp. Quên mã thì gọi cho người phụ trách thu mua.</p>' : ''}
+  ${!DEMO ? '<p class="hint">Mã do Việt Farm cấp. Quên mã, cần giúp: gọi hoặc Zalo <b>0353 484 914</b> (Nguyễn Quang Trà).</p>' : ''}
   ${DEMO ? `<p class="hint">Bản demo, số liệu giả.<br>PIN thử: 1111 (Đại ka, quản lý) · 2222 (Tuấn) · 3333 (Hằng)<br>NCC thử: ${nccList().map(n => `${esc(n.pin)} (${esc(n.ten)}${n.khoa ? ', đang khóa' : ''})`).join(' · ')}</p>` : ''}</div>`;
 }
 // Đếm số lần nhập sai (demo: lưu trên máy; bản thật: máy chủ đếm, nên đổi máy cũng không dò tiếp được).
@@ -238,7 +298,10 @@ async function doLogin(){
     dangVao = true; const b = $('[data-act="login"]'); if (b) b.textContent = 'Đang vào…';
     try {
       const j = await api('vao', {ma:p});
-      S.ma = p; S.u = j.u; D.me = j.u; save(); try { localStorage.setItem(UKEY, p); } catch(e) {}
+      S.ma = p; S.u = j.u; D.me = j.u;
+      try { const k = 'ksv_cho_' + j.u.ten, c = JSON.parse(localStorage.getItem(k) || 'null');
+        if (c) { D.q = (c.q || []).concat(D.q); D.hong = (c.hong || []).concat(D.hong || []); if (save()) localStorage.removeItem(k); } } catch(e) {}
+      save(); try { localStorage.setItem(UKEY, p); } catch(e) {}
       S.tab = 'sap'; render(); taiVe();
     } catch(e) { err(e.message); }
     finally { dangVao = false; const b2 = $('[data-act="login"]'); if (b2) b2.textContent = 'Vào app'; }
@@ -307,6 +370,15 @@ function card(v, c, note){
   <div class="mut xs">${esc(v.vung)} · thu ${dm(c.bd)} → ${dm(c.kt)}${note ? ` · <b style="color:var(--act)">${note}</b>` : ''}</div>
   <div class="sm">Bán cho Việt Farm <b>${qty(c.loai, c.vf)}</b> <span class="mut">/ dự kiến ${qty(c.loai, c.sl)}${c.gia ? ` · ${fmt(c.gia)}đ/${unitOf(c.loai)}` : ''}</span></div></button>`;
 }
+// Lần lưu bị máy chủ từ chối: hiện dòng đỏ, giữ nguyên bản người nhập để mở lại lưu tiếp.
+function vHong(id){
+  const H = (D.hong || []).map((h, i) => ({...h, i})).filter(h => !id || h.id === id);
+  if (!H.length) return '';
+  return `<div class="box e"><b>${H.length} lần lưu chưa được Việt Farm nhận</b>${H.map(h => `<div style="margin-top:8px;border-top:1px solid rgba(0,0,0,.12);padding-top:6px">
+    <b>${esc(h.chu)}</b> <span class="xs">· ${esc(h.t)}</span><br><span class="sm">${esc(h.tb)}</span>
+    ${h.ghi.length ? `<br><span class="xs">Phần bạn đã sửa: ${h.ghi.map(esc).join('; ')}</span>` : ''}
+    <div class="row" style="margin-top:6px"><button class="btn" data-act="honglai" data-i="${h.i}">Mở lại để lưu</button><button class="btn2" data-act="hongbo" data-i="${h.i}">Bỏ</button></div></div>`).join('')}</div>`;
+}
 function vSap(){
   const t = today(), t7 = addD(7), t30 = addD(30);
   const P = pairs().filter(p => p.c.kt >= t && p.c.bd <= t30).sort((a,b) => a.c.bd.localeCompare(b.c.bd));
@@ -316,7 +388,7 @@ function vSap(){
   const ns = isNCC() ? 0 : live().filter(v => v.nccSua).length;
   const top = (ns ? `<button class="box w card" data-act="xemsua" style="text-align:left"><b>${ns} vườn nhà cung cấp vừa sửa</b><br><span class="xs">Bấm để xem và kiểm lại</span></button>` : '')
     + (!DEMO && D.q.length ? `<div class="box w sm">${D.q.length} thay đổi đang chờ gửi về Việt Farm. Có sóng app tự gửi, đừng xóa app.</div>` : '');
-  return top + (out || `<div class="empty">${isNCC() && !live().length ? 'Chưa có vườn nào. Bấm nút dưới để nhập vườn đầu tiên.' : 'Chưa có vườn nào sắp thu trong 30 ngày tới.'}<br><br><button class="btn" data-tab="them">${I.plus}Thêm vườn</button></div>`);
+  return vHong() + top + (out || `<div class="empty">${isNCC() && !live().length ? 'Chưa có vườn nào. Bấm nút dưới để nhập vườn đầu tiên.' : 'Chưa có vườn nào sắp thu trong 30 ngày tới.'}<br><br><button class="btn" data-tab="them">${I.plus}Thêm vườn</button></div>`);
 }
 
 /* ---------- Thùng rác (chỉ quản lý) ---------- */
@@ -332,7 +404,7 @@ function delAct(t, v){
   if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = a === 'xoahan' ? 'Bấm lần nữa: xóa hẳn, không lấy lại được' : 'Bấm lần nữa để xóa vườn này'; setTimeout(() => { if (t.isConnected) { delete t.dataset.sure; t.textContent = a === 'xoahan' ? 'Xóa hẳn' : 'Xóa vườn'; } }, 5000); return; }
   if (a === 'xoa') { v.xoa = {ai:S.u.ten, t:now()}; v.ls.push({t:now(), ai:S.u.ten, ghi:['Xóa vườn (vào thùng rác)']}); toast('Đã xóa vườn. Quản lý khôi phục được trong Thùng rác.', 4500); S.open = null; if (S.tab === 'them') S.tab = 'loc'; }
   else if (a === 'khoiphuc') { delete v.xoa; v.ls.push({t:now(), ai:S.u.ten, ghi:['Khôi phục vườn từ thùng rác']}); toast('Đã khôi phục vườn'); }
-  else if (a === 'xoahan') { D.vuon = D.vuon.filter(x => x !== v); D.q = D.q.filter(x => x !== v.id); toast('Đã xóa hẳn vườn'); S.open = null; S.tab = 'rac'; }
+  else if (a === 'xoahan') { D.vuon = D.vuon.filter(x => x !== v); toast('Đã xóa hẳn vườn'); S.open = null; S.tab = 'rac'; }
   if (!push({act:a, id:v.id})) { load(); toast('Chưa lưu được. Thử lại.'); }
   render(); window.scrollTo(0,0);
 }
@@ -343,7 +415,7 @@ function vDetail(v){
   if (v.xoa) return `<div class="box e"><b>Vườn này đang trong thùng rác</b><br>Xóa bởi ${esc(v.xoa.ai)} lúc ${esc(v.xoa.t)}</div>
     <div class="row" style="margin-bottom:14px"><button class="btn" data-act="khoiphuc" data-id="${esc(v.id)}">Khôi phục</button><button class="btn2 dang" data-act="xoahan" data-id="${esc(v.id)}">Xóa hẳn</button></div>` + vInfo(v, map);
   const sua = v.nccSua && !isNCC() ? `<div class="box w"><b>Nhà cung cấp vừa sửa</b> lúc ${esc(v.nccSua.t)}. Xem phần Lịch sử cập nhật bên dưới.<button class="btn2" data-act="daxem" data-id="${esc(v.id)}" style="margin-top:8px">Đã xem, bỏ dấu</button></div>` : '';
-  return sua + vInfo(v, map) + (canDel(v) ? `<div style="height:22px"></div><button class="btn2 dang" data-act="xoa" data-id="${esc(v.id)}">Xóa vườn</button><p class="mut xs">Xóa nhầm: quản lý khôi phục được trong Thùng rác.</p>` : '');
+  return vHong(v.id) + sua + vInfo(v, map) + (canDel(v) ? `<div style="height:22px"></div><button class="btn2 dang" data-act="xoa" data-id="${esc(v.id)}">Xóa vườn</button><p class="mut xs">Xóa nhầm: quản lý khôi phục được trong Thùng rác.</p>` : '');
 }
 function vInfo(v, map){
   return `<dl class="kv"><dt>Chủ vườn</dt><dd><b>${esc(v.chu)}</b></dd>
@@ -356,7 +428,7 @@ function vInfo(v, map){
   <div class="row" style="margin:14px 0"><a class="btn2" href="${map}" target="_blank" rel="noopener">${I.route}Chỉ đường</a>
   ${canEdit(v) ? `<button class="btn" data-act="edit" data-id="${esc(v.id)}">${I.edit}Cập nhật</button>` : ''}</div>
   ${canEdit(v) ? '' : '<p class="mut xs">Vườn này do người khác nhập nên quản lý/người đó mới sửa được.</p>'}
-  ${v.anh.length ? `<h2>Ảnh vườn</h2><div class="ph">${v.anh.map(a => `<div><img src="${a}" alt="Ảnh vườn"></div>`).join('')}</div>` : ''}
+  ${v.anh.length ? `<h2>Ảnh vườn</h2><div class="ph">${v.anh.map(a => `<div><img src="${esc(anhSrc(a))}" alt="Ảnh vườn" loading="lazy" referrerpolicy="no-referrer"></div>`).join('')}</div>` : ''}
   <h2>Cây trồng (${v.cay.length})</h2>
   ${v.cay.map(c => `<div class="crop"><div class="ct"><b>${esc(c.loai)}</b><span class="tag o">${dm(c.bd)} → ${dm(c.kt)}</span></div>
     <dl class="kv" style="margin-top:8px">${CFx().filter(f => f.show !== false && c[f.k] !== '' && c[f.k] != null && c[f.k] !== 0)
@@ -437,7 +509,7 @@ function vForm(){
   else if (g) gbox = `<div class="box ${g.acc == null ? 'w' : g.acc <= 30 ? 'ok' : 'w'}">${g.acc == null ? 'Đang dò vị trí… đứng yên chỗ thoáng, ra khỏi mái che' : `Sai số hiện tại <b>${Math.round(g.acc)} m</b>${g.acc > 30 ? ' — chưa đủ chính xác, chờ thêm' : ' — tốt'}`}</div>
     <div class="row"><button class="btn2" data-act="gpsstop">Hủy</button>${g.acc != null ? `<button class="btn" data-act="gpsuse">Dùng vị trí này</button>` : ''}</div>`;
   else gbox = `<button class="btn gpsbtn" data-act="gps">${I.pin}Lấy vị trí tại vườn (GPS)</button><p class="mut xs">Đứng trong vườn rồi bấm. Lần đầu Chrome hỏi quyền vị trí: chọn <b>Cho phép</b>.</p>${alt}`;
-  return `<div id="ferr"></div>
+  return `<div id="ferr"></div>${F.goiY && F.goiY.length ? `<div class="box w"><b>Đây là số mới nhất trên máy chủ.</b> Lúc trước bạn đã sửa (chưa được lưu):<br>${F.goiY.map(esc).join('<br>')}<br>Sửa lại các ô đó rồi bấm Lưu vườn.</div>` : ''}
   <h2>1. Vị trí</h2><div id="gps">${gbox}</div>
   <label for="f_vung">Vùng *</label><select id="f_vung" data-f="vung"><option value="">— Chọn vùng —</option>${D.vung.map(x => `<option ${x.ten === F.vung ? 'selected' : ''}>${esc(x.ten)}</option>`).join('')}</select>
   <div class="row"><div><label for="f_xa">Xã / phường</label><input id="f_xa" data-f="xa" value="${esc(F.xa)}"></div><div><label for="f_tinh">Tỉnh</label><input id="f_tinh" data-f="tinh" value="${esc(F.tinh)}"></div></div>
@@ -449,7 +521,7 @@ function vForm(){
   <div><label for="f_dt">Diện tích (ha)</label><input id="f_dt" data-f="dt" inputmode="decimal" value="${esc(F.dt)}" placeholder="1,5"></div></div>
   <label class="chk"><input type="checkbox" id="f_nosdt" ${F.nosdt ? 'checked' : ''}>Chủ vườn không cho SĐT</label>
   <label>Ảnh vườn (tối đa 6)</label>
-  <div class="ph">${F.anh.map((a,i) => `<div><img src="${a}" alt="Ảnh ${i+1}"><button data-act="delimg" data-i="${i}" aria-label="Xóa ảnh">×</button></div>`).join('')}</div>
+  <div class="ph">${F.anh.map((a,i) => `<div><img src="${esc(anhSrc(a))}" alt="Ảnh ${i+1}" referrerpolicy="no-referrer"><button data-act="delimg" data-i="${i}" aria-label="Xóa ảnh">×</button></div>`).join('')}</div>
   ${F.anh.length < 6 ? `<div class="row"><label class="btn2" style="margin:0">${I.cam}Chụp ảnh<input type="file" accept="image/*" capture="environment" data-img hidden></label>
   <label class="btn2" style="margin:0">${I.img}Chọn ảnh<input type="file" accept="image/*" multiple data-img hidden></label></div>` : ''}
   <h2>3. Cây trồng</h2>
@@ -547,8 +619,9 @@ function saveF(){
     D.vuon.push(v);
   }
   if (isNCC()) v.nccSua = {t:now(), ai:S.u.ten};
+  const goc = F.id ? (v.sua || 0) : null; v.sua = (goc || 0) + 1;   // máy chủ so số này: lệch là có người khác vừa sửa
   const sv = {...v}; delete sv.ls; delete sv.nccSua; delete sv.xoa;
-  if (!push({act:'luu', v:JSON.parse(JSON.stringify(sv)), moi:!F.id, ghi, noi})) { D = JSON.parse(backup); return; }
+  if (!push({act:'luu', v:JSON.parse(JSON.stringify(sv)), moi:!F.id, goc, ghi, noi})) { D = JSON.parse(backup); return; }
   toast(DEMO ? (S.off ? 'Đã lưu trên máy. Có sóng lại app tự gửi lên.' : 'Đã lưu vườn') : 'Đã lưu. Xem góc trên: "Đã lưu hết" là Việt Farm đã nhận');
   stopGps(); S.F = null; S.open = v.id; go(); window.scrollTo(0,0);
 }
@@ -654,7 +727,7 @@ async function addImgs(files){
   for (const f of files) {
     if (F.anh.length >= 6) { toast('Tối đa 6 ảnh mỗi vườn'); break; }
     // Ảnh nằm tạm trong bộ nhớ nhỏ của trình duyệt (khi mất sóng) nên thu nhỏ trước.
-    try { F.anh.push(await shrink(f, DEMO ? 640 : 1280, DEMO ? 0.6 : 0.65)); } catch(e) { toast('Không đọc được ảnh này'); }
+    try { F.anh.push(await anhCat(await shrink(f, DEMO ? 640 : 1280, DEMO ? 0.6 : 0.65))); } catch(e) { toast('Không đọc được ảnh này'); }
   }
   render(); saveDraft();
 }
@@ -944,7 +1017,7 @@ async function tkDo(sub, ten, loai){
     else if (sub === 'doima' && n) n.pin = ma();
     save();
   } else {
-    try { toast('Đang lưu…'); const j = await api('tk', {sub, ten, loai}); D.nv = j.nv; save(); }
+    try { toast('Đang lưu…'); const j = await api('tk', {sub, ten, loai, khoa: sub === 'khoa' ? !(D.nv.find(x => x.ten === ten) || {}).khoa : undefined}); D.nv = j.nv; save(); }
     catch(e) { toast(e.message, 7000); return; }
   }
   const n = D.nv.find(x => x.ten === ten);
@@ -990,7 +1063,7 @@ function drawMap(){
     const col = colorOf(main.loai);
     const html = `<b>${esc(v.chu)}</b><br>${v.cay.map(c => `${esc(c.loai)}: ${qty(c.loai, c.vf)} cho VF · thu ${dm(c.bd)}`).join('<br>')}<br>
       <a href="https://www.google.com/maps/dir/?api=1&destination=${v.lat},${v.lng}" target="_blank" rel="noopener">Chỉ đường</a> · <a href="#" data-open="${esc(v.id)}">Xem chi tiết</a>`;
-    L.circleMarker([v.lat, v.lng], {radius:11, color:'#fff', weight:2, fillColor:col, fillOpacity:.95}).addTo(M).bindPopup(html);
+    L.circleMarker([v.lat, v.lng], {radius:11, color:'#fff', weight:2, fillColor:col, fillOpacity:.95}).addTo(M).bindPopup(html, {maxWidth:230, autoPanPaddingTopLeft:[60, 120], autoPanPaddingBottomRight:[20, 20]});   // chừa chỗ nút phóng to + chọn lớp bản đồ, khỏi che khung
     pts.push([v.lat, v.lng]);
   });
   // Giữ nguyên chỗ đang xem khi màn hình vẽ lại; lần đầu thì thu vừa tất cả vườn.
@@ -1047,6 +1120,16 @@ document.addEventListener('click', e => {
   else if (a === 'howinstall') { menu(false); toast(IOS ? IOS_HOW : 'Trong Chrome: bấm dấu 3 chấm góc trên → "Thêm vào màn hình chính" hoặc "Cài đặt ứng dụng".', 9000); }
   else if (a === 'copylink') { const l = window._link || location.href; (navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject()).then(() => toast('Đã chép link. Mở Safari, chạm vào ô địa chỉ, chọn Dán.'), () => prompt('Giữ ngón tay để chép link này:', l)); }
   else if (a === 'install') { menu(false); installEvt.prompt(); installEvt = null; }
+  else if (a === 'honglai') {
+    const i = +t.dataset.i, h = (D.hong || [])[i]; if (!h) return;
+    if (hasDraft(S.F) || (S.F && S.F.id)) { toast('Đang nhập dở một vườn khác. Lưu hoặc bỏ vườn đó trước.', 6000); S.open = null; S.tab = 'them'; go(); return; }
+    // Vườn còn trên máy chủ: mở bản MỚI NHẤT (không đè phần người khác vừa sửa) + nhắc các ô mình đã sửa.
+    // Vườn mới bị từ chối / vườn đã mất: mở lại nguyên bản mình nhập.
+    const cur = vById(h.v.id), v = cur && !cur.xoa ? cur : h.v;
+    S.F = JSON.parse(JSON.stringify({id:cur && !cur.xoa ? v.id : undefined, goiY:cur && !cur.xoa ? h.ghi : null, ncc:v.ncc || '', chu:v.chu, sdt:v.sdt, nosdt:!!v.nosdt, dt:String(v.dt ?? '').replace('.', ','), vung:v.vung, xa:v.xa, tinh:v.tinh, lat:v.lat, lng:v.lng, ss:v.ss, src:v.src, anh:v.anh, cay:v.cay.map(c => ({...blankCay(), ...c}))}));
+    D.hong.splice(i, 1); save(); S.open = null; S.tab = 'them'; go(); window.scrollTo(0,0); toast(cur && !cur.xoa ? 'Đã mở số mới nhất. Xem khung vàng: sửa lại phần của bạn.' : 'Đã mở lại bản của bạn. Xem lại rồi bấm Lưu vườn.', 6000);
+  }
+  else if (a === 'hongbo') { if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Bấm lần nữa để bỏ'; return; } (D.hong || []).splice(+t.dataset.i, 1); save(); render(); }
   else if (a === 'edit') {
     const v = vById(t.dataset.id); if (!v) return;
     if (hasDraft(S.F)) { toast('Đang có vườn mới nhập dở. Lưu vườn đó, hoặc bấm "Bỏ phần đang nhập", rồi mới sửa vườn khác.', 6000); S.open = null; S.tab = 'them'; go(); return; }
@@ -1126,12 +1209,13 @@ function saveDraft(){
 document.addEventListener('input', e => {
   if (e.target.closest('[data-f],[data-c]')) { clearTimeout(draftT); draftT = setTimeout(() => { sync(); saveDraft(); }, 400); }
   if (e.target.id === 'fq') { S.f.q = e.target.value; drawLoc(); }
-  if (e.target.id === 'tkq') { S.tkq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#tkq'); if (n) { n.focus(); n.setSelectionRange(p, p); } }
+  if (e.target.id === 'tkq' && !e.isComposing) { S.tkq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#tkq'); if (n) { n.focus(); n.setSelectionRange(p, p); } }
   if (e.target.matches('[data-cq]')) cqShow(+e.target.dataset.cq, e.target.value);
   if (e.target.id === 'pin') { const p = e.target.value;
     if (p.length === 6 || (DEMO && p.length === 4 && D.nv.some(n => !n.ncc && n.pin === p) && !nccList().some(n => n.pin.startsWith(p)))) doLogin(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pin') doLogin(); });
+document.addEventListener('compositionend', e => { if (e.target.id === 'tkq') e.target.dispatchEvent(new Event('input', {bubbles:true})); });
 // App bị ẩn (tắt màn hình, chuyển app): lưu nháp ngay, dừng GPS cho đỡ hao pin.
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.F) { sync(); saveDraft(); } if (document.hidden && S.gps) { stopGps(); reGps(); } });
 window.addEventListener('pagehide', () => { if (S.F) { sync(); saveDraft(); } });
@@ -1149,6 +1233,9 @@ try { const dr = JSON.parse(localStorage.getItem(KEY + '_nhap')); if (dr && Arra
 try { history.replaceState({ksv:1}, ''); } catch(e) {}
 render();
 if (!DEMO && S.u) taiVe();
+anhNap();
+// Sóng chập chờn (máy vẫn tưởng có mạng): còn phần chờ thì cứ 40 giây thử gửi lại một lần.
+setInterval(() => { if (!DEMO && S.u && D.q.length && !flushing && !document.hidden) flush(); }, 40000);
 // Mở lại app sau khi để nền > 1 phút: gửi phần chờ, lấy số mới
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !DEMO && S.u && Date.now() - taiLuc > 60000) taiVe(); });
 // Xin trình duyệt giữ dữ liệu, không tự xóa khi máy đầy bộ nhớ.
@@ -1158,7 +1245,7 @@ const UA = navigator.userAgent, standalone = navigator.standalone || matchMedia(
 const inApp = /Zalo|FBAN|FBAV|Instagram|Line\//i.test(UA) || (!IOS && /; wv\)/.test(UA)) || (IOS && !/Safari\//.test(UA) && !standalone);
 if (inApp && !standalone) {
   const link = location.origin + location.pathname;
-  const chrome = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
+  const chrome = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(location.href)};end`;
   const app = /Zalo/i.test(UA) ? 'Zalo' : /FBAN|FBAV/.test(UA) ? 'Facebook' : 'ứng dụng khác';
   document.body.insertAdjacentHTML('afterbegin', `<div id="zalo" class="zalo"><div><h2>Mở bằng ${IOS ? 'Safari' : 'Chrome'} để dùng</h2>
   <p>Bạn đang mở app trong ${app}. Ở đây app không cài được, có thể không lấy được vị trí, và dữ liệu không chung với ${IOS ? 'Safari' : 'Chrome'}.</p>

@@ -1,11 +1,11 @@
 // Giữ app mở được khi mất sóng: lưu sẵn các file của app, và lưu ô bản đồ đã từng xem.
-const V = 'ksv-v8', TILES = 'ksv-tiles3', MAX_TILES = 800;
+const V = 'ksv-v9', TILES = 'ksv-tiles3', MAX_TILES = 800;
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './xlsx.full.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(V).then(c => Promise.allSettled(SHELL.map(u => c.add(u)))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(V).then(c => Promise.allSettled(SHELL.map(u => c.add(u.startsWith('http') ? u : new Request(u, {cache: 'reload'}))))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== TILES).map(k => caches.delete(k)))).then(() => self.clients.claim()));
