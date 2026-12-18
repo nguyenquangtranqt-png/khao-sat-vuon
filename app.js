@@ -3,7 +3,7 @@
 // Link máy chủ (Google Apps Script, dữ liệu về Google Sheet của Việt Farm). Để trống = chạy bản demo: số giả, lưu trên máy.
 const API = 'https://script.google.com/macros/s/AKfycbyjL9Q5uMqmNg4nGmCNiURBuxQElXrymMkj30TbqJFC2cNKZZjVeWuCR7zz9fR9WlGM/exec';
 const DEMO = !API;
-const VER = (DEMO ? 'demo ' : '') + '2.1 (18/12/2026)';
+const VER = (DEMO ? 'demo ' : '') + '2.2 (18/12/2026)';
 const KEY = DEMO ? 'ksv_demo_v1' : 'ksv_v2', UKEY = DEMO ? 'ksv_user' : 'ksv_ma';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -278,7 +278,7 @@ const qty = (loai, x) => isKg(loai) ? `${tan(x)} tấn` : `${fmt(x)} cây`;
 function vLogin(){
   return `<div class="login"><div class="logo">${I.leaf}</div><h1>Khảo sát vườn</h1><p class="mut" style="margin:0">Việt Farm</p>
   <label for="pin" style="margin-top:28px">Nhập mã đăng nhập</label>
-  <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+  <input id="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" autocorrect="off" spellcheck="false" name="ma-vuon">
   <p class="mut xs" style="margin:4px 0 0">${DEMO ? 'Nhân viên Việt Farm: 4 số · Nhà cung cấp: 6 số' : 'Gồm 6 chữ số'}</p>
   <p id="perr" class="err"></p>
   <button class="btn" data-act="login">Vào app</button>
