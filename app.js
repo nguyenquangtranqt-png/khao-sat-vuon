@@ -3,7 +3,7 @@
 // Link máy chủ (Google Apps Script, dữ liệu về Google Sheet của Việt Farm). Để trống = chạy bản demo: số giả, lưu trên máy.
 const API = 'https://script.google.com/macros/s/AKfycbyjL9Q5uMqmNg4nGmCNiURBuxQElXrymMkj30TbqJFC2cNKZZjVeWuCR7zz9fR9WlGM/exec';
 const DEMO = !API;
-const VER = (DEMO ? 'demo ' : '') + '2.3 (18/12/2026)';
+const VER = (DEMO ? 'demo ' : '') + '2.4 (18/12/2026)';
 const KEY = DEMO ? 'ksv_demo_v1' : 'ksv_v2', UKEY = DEMO ? 'ksv_user' : 'ksv_ma';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -419,7 +419,7 @@ function vDetail(v){
 }
 function vInfo(v, map){
   return `<dl class="kv"><dt>Chủ vườn</dt><dd><b>${esc(v.chu)}</b></dd>
-  <dt>Điện thoại</dt><dd>${v.sdt ? `<a href="tel:${esc(v.sdt.replace(/[\s.\-]/g,''))}" style="color:var(--gt);font-weight:600">${esc(v.sdt)}</a>` : v.nosdt ? 'Không cho SĐT' : '—'}</dd>
+  <dt>Điện thoại</dt><dd>${v.sdt ? `<a href="tel:${esc(v.sdt.replace(/[\s.\-]/g,''))}" style="color:var(--gt);font-weight:600">${esc(v.sdt)}</a>` : v.nosdt ? 'Bảo mật SĐT' : '—'}</dd>
   <dt>Vùng</dt><dd>${esc(v.vung)}</dd><dt>Địa chỉ</dt><dd>${esc([v.xa, v.tinh].filter(Boolean).join(', ')) || '—'}</dd>
   <dt>Diện tích</dt><dd>${v.dt ? esc(String(v.dt).replace('.', ',')) + ' ha' : '—'}</dd>
   <dt>Tọa độ</dt><dd>${v.lat}, ${v.lng} <span class="mut">(${srcTxt(v)})</span></dd>
@@ -517,9 +517,9 @@ function vForm(){
   ${!isNCC() && nccList().length ? `<label for="f_ncc">Thuộc nhà cung cấp (nếu có)</label><select id="f_ncc" data-f="ncc"><option value="">— Không thuộc NCC nào —</option>${nccList().map(n => `<option ${n.ten === F.ncc ? 'selected' : ''}>${esc(n.ten)}</option>`).join('')}</select>
   <p class="mut xs" style="margin:2px 0 0">Chọn NCC thì NCC đó thấy và cập nhật được vườn này.</p>` : ''}
   <label for="f_chu">Tên chủ vườn *</label><input id="f_chu" data-f="chu" value="${esc(F.chu)}" autocomplete="off">
-  <div class="row"><div><label for="f_sdt">Số điện thoại</label><input id="f_sdt" data-f="sdt" type="tel" inputmode="tel" value="${esc(F.nosdt ? '' : F.sdt)}" ${F.nosdt ? 'disabled placeholder="Không cho SĐT"' : ''}></div>
+  <div class="row"><div><label for="f_sdt">Số điện thoại</label><input id="f_sdt" data-f="sdt" type="tel" inputmode="tel" value="${esc(F.nosdt ? '' : F.sdt)}" ${F.nosdt ? 'disabled placeholder="Bảo mật SĐT"' : ''}></div>
   <div><label for="f_dt">Diện tích (ha)</label><input id="f_dt" data-f="dt" inputmode="decimal" value="${esc(F.dt)}" placeholder="1,5"></div></div>
-  <label class="chk"><input type="checkbox" id="f_nosdt" ${F.nosdt ? 'checked' : ''}>Chủ vườn không cho SĐT</label>
+  <label class="chk"><input type="checkbox" id="f_nosdt" ${F.nosdt ? 'checked' : ''}>Bảo mật SĐT</label>
   <label>Ảnh vườn (tối đa 6)</label>
   <div class="ph">${F.anh.map((a,i) => `<div><img src="${esc(anhSrc(a))}" alt="Ảnh ${i+1}" referrerpolicy="no-referrer"><button data-act="delimg" data-i="${i}" aria-label="Xóa ảnh">×</button></div>`).join('')}</div>
   ${F.anh.length < 6 ? `<div class="row"><label class="btn2" style="margin:0">${I.cam}Chụp ảnh<input type="file" accept="image/*" capture="environment" data-img hidden></label>
@@ -576,7 +576,7 @@ function validate(){
   if (!F.chu) { er.push('Chưa nhập tên chủ vườn'); bad('#f_chu'); }
   if (!F.nosdt && F.sdt) {
     const d = F.sdt.replace(/[\s.\-]/g, '');
-    if (!/^\+?\d+$/.test(d)) { er.push("Số điện thoại chỉ gồm số. Chủ vườn không cho số thì tích ô \"Không cho SĐT\"."); bad('#f_sdt'); }
+    if (!/^\+?\d+$/.test(d)) { er.push("Số điện thoại chỉ gồm số. Muốn giấu số thì tích ô \"Bảo mật SĐT\"."); bad('#f_sdt'); }
     else if (d.replace('+84', '0').length < 10 || d.length > 12) { er.push('Số điện thoại thiếu hoặc thừa số (số di động có 10 số).'); bad('#f_sdt'); }
   }
   if (F.dt && !(numDec(F.dt) > 0)) { er.push('Diện tích không đúng (ví dụ: 1,5)'); bad('#f_dt'); }
@@ -628,7 +628,7 @@ function saveF(){
 // Trả về [các dòng thay đổi thường, các dòng thay đổi ô nội bộ VF]
 function changes(o, n){
   const g = [], gn = [], L = {ncc:'Nhà cung cấp', chu:'Tên chủ vườn', sdt:'SĐT', dt:'Diện tích', vung:'Vùng', xa:'Xã', tinh:'Tỉnh'};
-  if (!!o.nosdt !== !!n.nosdt) g.push(n.nosdt ? 'Đánh dấu: chủ vườn không cho SĐT' : 'Bỏ đánh dấu không cho SĐT');
+  if (!!o.nosdt !== !!n.nosdt) g.push(n.nosdt ? 'Đánh dấu: bảo mật SĐT' : 'Bỏ bảo mật SĐT');
   Object.keys(L).forEach(k => { if (String(o[k] ?? '') !== String(n[k] ?? '')) g.push(`${L[k]}: ${o[k] || '—'} → ${n[k] || '—'}`); });
   if (o.lat !== n.lat || o.lng !== n.lng) g.push('Cập nhật lại vị trí');
   if (o.anh.length !== n.anh.length) g.push(`Ảnh: ${o.anh.length} → ${n.anh.length}`);
