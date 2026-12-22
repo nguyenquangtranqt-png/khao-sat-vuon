@@ -3,7 +3,7 @@
 // Link máy chủ (Google Apps Script, dữ liệu về Google Sheet của Việt Farm). Để trống = chạy bản demo: số giả, lưu trên máy.
 const API = 'https://script.google.com/macros/s/AKfycbyjL9Q5uMqmNg4nGmCNiURBuxQElXrymMkj30TbqJFC2cNKZZjVeWuCR7zz9fR9WlGM/exec';
 const DEMO = !API;
-const VER = (DEMO ? 'demo ' : '') + '2.4 (18/12/2026)';
+const VER = (DEMO ? 'demo ' : '') + '2.4.1 (22/12/2026)';
 const KEY = DEMO ? 'ksv_demo_v1' : 'ksv_v2', UKEY = DEMO ? 'ksv_user' : 'ksv_ma';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -17,7 +17,7 @@ const dmy = s => s ? `${s.slice(8,10)}/${s.slice(5,7)}/${s.slice(0,4)}` : '';
 const diff = s => Math.round((pd(s) - pd(today())) / 864e5);
 // Số: "12.000" / "12000" = mười hai nghìn; "2,5" / "2.5" = hai phẩy năm
 const num = v => { let s = String(v ?? '').replace(/\s/g,'');
-  if (s.includes(',')) s = s.replace(/\./g,'').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g,'');
+  if (/^[1-9]\d{0,2}((\.\d{3})+|(,\d{3})+)$/.test(s)) s = s.replace(/[.,]/g,''); else if (s.includes(',')) s = s.replace(/\./g,'').replace(',', '.');
   const n = Number(s); return isFinite(n) ? n : 0; };
 // Số thập phân (diện tích): "1,5" hay "1.5" đều là 1,5
 const numDec = v => { const s = String(v ?? '').trim().replace(/\s/g,'').replace(',', '.'); const n = Number(s); return s && isFinite(n) ? n : 0; };
@@ -401,7 +401,7 @@ function vRac(){
 }
 function delAct(t, v){
   const a = t.dataset.act;
-  if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = a === 'xoahan' ? 'Bấm lần nữa: xóa hẳn, không lấy lại được' : 'Bấm lần nữa để xóa vườn này'; setTimeout(() => { if (t.isConnected) { delete t.dataset.sure; t.textContent = a === 'xoahan' ? 'Xóa hẳn' : 'Xóa vườn'; } }, 5000); return; }
+  if (a !== 'khoiphuc' && !t.dataset.sure) { t.dataset.sure = 1; t.textContent = a === 'xoahan' ? 'Bấm lần nữa: xóa hẳn, không lấy lại được' : 'Bấm lần nữa để xóa vườn này'; setTimeout(() => { if (t.isConnected) { delete t.dataset.sure; t.textContent = a === 'xoahan' ? 'Xóa hẳn' : 'Xóa vườn'; } }, 5000); return; }
   if (a === 'xoa') { v.xoa = {ai:S.u.ten, t:now()}; v.ls.push({t:now(), ai:S.u.ten, ghi:['Xóa vườn (vào thùng rác)']}); toast('Đã xóa vườn. Quản lý khôi phục được trong Thùng rác.', 4500); S.open = null; if (S.tab === 'them') S.tab = 'loc'; }
   else if (a === 'khoiphuc') { delete v.xoa; v.ls.push({t:now(), ai:S.u.ten, ghi:['Khôi phục vườn từ thùng rác']}); toast('Đã khôi phục vườn'); }
   else if (a === 'xoahan') { D.vuon = D.vuon.filter(x => x !== v); toast('Đã xóa hẳn vườn'); S.open = null; S.tab = 'rac'; }
@@ -456,7 +456,7 @@ const CF = [
   {k:'goc', t:'Số gốc', type:'num', half:1},
   {k:'ban', t:'Đang bán cho', type:'text', half:1, ph:'Thương lái, vựa…'},
   {k:'gc',  t:'Ghi chú', type:'area'},
-  {k:'cl',  t:'Chất lượng (VF đánh giá)', ng:'Chất lượng (VF)', type:'sel', opts:CL, half:1, def:'Loại 1', noi:1},
+  {k:'cl',  t:'Chất lượng (VF đánh giá)', ng:'Chất lượng (VF)', type:'sel', opts:CL, half:1, blank:'Chưa đánh giá', noi:1},
   {k:'gcvf', t:'Ghi chú nội bộ VF', ng:'Ghi chú nội bộ', type:'area', noi:1}
 ];
 const CFx = () => CF.filter(f => !(f.noi && isNCC()));   // các ô người đang dùng được thấy
@@ -509,7 +509,7 @@ function vForm(){
   else if (g) gbox = `<div class="box ${g.acc == null ? 'w' : g.acc <= 30 ? 'ok' : 'w'}">${g.acc == null ? 'Đang dò vị trí… đứng yên chỗ thoáng, ra khỏi mái che' : `Sai số hiện tại <b>${Math.round(g.acc)} m</b>${g.acc > 30 ? ' — chưa đủ chính xác, chờ thêm' : ' — tốt'}`}</div>
     <div class="row"><button class="btn2" data-act="gpsstop">Hủy</button>${g.acc != null ? `<button class="btn" data-act="gpsuse">Dùng vị trí này</button>` : ''}</div>`;
   else gbox = `<button class="btn gpsbtn" data-act="gps">${I.pin}Lấy vị trí tại vườn (GPS)</button><p class="mut xs">Đứng trong vườn rồi bấm. Lần đầu Chrome hỏi quyền vị trí: chọn <b>Cho phép</b>.</p>${alt}`;
-  return `<div id="ferr"></div>${F.goiY && F.goiY.length ? `<div class="box w"><b>Đây là số mới nhất trên máy chủ.</b> Lúc trước bạn đã sửa (chưa được lưu):<br>${F.goiY.map(esc).join('<br>')}<br>Sửa lại các ô đó rồi bấm Lưu vườn.</div>` : ''}
+  return `${F.id && S.hoiSua ? `<div class="box w"><b>Bạn đang sửa dở vườn "${esc(F.chu)}", chưa lưu.</b><br>Muốn giữ phần sửa: kéo xuống bấm "Lưu vườn".<button class="btn2 dang" data-act="bosua" style="margin-top:8px">Bỏ phần sửa, nhập vườn mới</button></div>` : ''}<div id="ferr"></div>${F.goiY && F.goiY.length ? `<div class="box w"><b>Đây là số mới nhất trên máy chủ.</b> Lúc trước bạn đã sửa (chưa được lưu):<br>${F.goiY.map(esc).join('<br>')}<br>Sửa lại các ô đó rồi bấm Lưu vườn.</div>` : ''}
   <h2>1. Vị trí</h2><div id="gps">${gbox}</div>
   <label for="f_vung">Vùng *</label><select id="f_vung" data-f="vung"><option value="">— Chọn vùng —</option>${D.vung.map(x => `<option ${x.ten === F.vung ? 'selected' : ''}>${esc(x.ten)}</option>`).join('')}</select>
   <div class="row"><div><label for="f_xa">Xã / phường</label><input id="f_xa" data-f="xa" value="${esc(F.xa)}"></div><div><label for="f_tinh">Tỉnh</label><input id="f_tinh" data-f="tinh" value="${esc(F.tinh)}"></div></div>
@@ -537,6 +537,23 @@ function vCropForm(c, i){
   return `<div class="crop" id="crop${i}"><div class="ct"><b>Cây ${i+1}${c.loai ? ': ' + esc(c.loai) : ''}</b>${n > 1 ? `<button class="x" data-act="delcay" data-i="${i}">Xóa cây này</button>` : ''}</div>
   ${cropFields(c, i)}</div>`;
 }
+// Đọc lại số vừa gõ, để thấy ngay nếu gõ nhầm kg với tấn
+function docSo(x, u){
+  const n = num(x); if (!(n > 0)) return '';
+  return `= ${n.toLocaleString('vi-VN')} ${u}${u === 'kg' && n >= 100 ? ` (${tan(n)} tấn)` : ''}`;
+}
+// Gỡ dấu các ô đang hiện trước khi vẽ lại, để render() không chép số cũ trên màn hình đè vào S.F mới
+function boForm(){ $$('[data-f],[data-c]').forEach(e => { e.removeAttribute('data-f'); e.removeAttribute('data-c'); }); }
+// Mở một vườn vào form sửa: nhớ bản lúc mở, để biết có người khác sửa trong lúc mình đang sửa
+function formTu(v){
+  return JSON.parse(JSON.stringify({id:v.id, sua0:v.sua || 0, v0:{...v, ls:[]}, ncc:v.ncc || '', chu:v.chu, sdt:v.sdt, nosdt:!!v.nosdt, dt:String(v.dt ?? '').replace('.', ','), vung:v.vung, xa:v.xa, tinh:v.tinh, lat:v.lat, lng:v.lng, ss:v.ss, src:v.src, anh:v.anh, cay:v.cay.map(c => ({...blankCay(), ...c}))}));
+}
+// Số liệu sẽ lưu, lấy từ form
+function baseTu(F, old){
+  const cay = F.cay.map(c => Object.fromEntries(CF.map(f => [f.k, f.type === 'num' ? num(c[f.k]) : (c[f.k] ?? '')])));
+  return {ncc:isNCC() ? S.u.ten : old && !isQL() && old.nv !== S.u.ten ? old.ncc || '' : (F.ncc || ''), chu:F.chu, sdt:F.nosdt ? '' : F.sdt, nosdt:!!F.nosdt, dt:numDec(F.dt) || '', vung:F.vung, xa:F.xa, tinh:F.tinh, lat:F.lat, lng:F.lng, ss:F.ss, src:F.src || (F.ss != null ? 'gps' : ''), anh:F.anh, cay};
+}
+const dangSua = F => !!(F && F.id && (!F.v0 || changes(F.v0, baseTu(F, F.v0)).flat().length));
 function fieldHtml(f, c, i){
   const id = `c${i}_${f.k}`, a = `id="${id}" data-c="${i}:${f.k}"`, val = c[f.k] ?? '';
   const u = unitOf(c.loai), tt = f.t.replace('(kg)', `(${u})`).replace('đ/kg', 'đ/' + u);
@@ -544,9 +561,9 @@ function fieldHtml(f, c, i){
   const sel = (list, blank) => `<select ${a}>${blank ? `<option value="">${blank}</option>` : ''}${list.map(x => `<option ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
   // Loại cây: gõ vài chữ (có dấu hay không đều được) rồi chạm chọn trong danh sách hiện ra
   if (f.type === 'cay') return lab + `<input type="hidden" ${a} value="${esc(val)}"><input id="${id}q" class="cq" data-cq="${i}" value="${esc(val)}" placeholder="Gõ tên để tìm, vd: ca chua" autocomplete="off" autocorrect="off" spellcheck="false"><div class="cqo" id="cqo${i}" hidden></div>`;
-  if (f.type === 'sel') return lab + sel(f.opts, '');
+  if (f.type === 'sel') return lab + sel(f.opts, f.blank || '');
   if (f.type === 'date') return lab + `<input type="date" ${a} value="${esc(val)}">`;
-  if (f.type === 'num') return lab + `<input inputmode="numeric" ${a} value="${esc(val === 0 && !f.req ? '' : val)}">`;
+  if (f.type === 'num') return lab + `<input inputmode="numeric" ${a} value="${esc(val === 0 && !f.req ? '' : val)}">` + (f.unit === 'kg' ? `<p class="xs mut" id="v${i}_${f.k}" style="margin:2px 0 0">${docSo(val, u)}</p>` : '');
   if (f.type === 'area') return lab + `<textarea ${a}>${esc(val)}</textarea>`;
   return lab + `<input ${a} value="${esc(val)}"${f.ph ? ` placeholder="${esc(f.ph)}"` : ''}>`;
 }
@@ -602,9 +619,28 @@ function validate(){
 function saveF(){
   sync(); const er = validate(), F = S.F;
   if (er.length) { $('#ferr').innerHTML = `<div class="box e"><b>Còn thiếu / sai:</b><br>${er.map(esc).join('<br>')}</div>`; window.scrollTo({top:0, behavior:'smooth'}); return; }
-  const cay = F.cay.map(c => Object.fromEntries(CF.map(f => [f.k, f.type === 'num' ? num(c[f.k]) : (c[f.k] ?? '')])));
   const old = F.id && vById(F.id);
-  const base = {ncc:isNCC() ? S.u.ten : old && !isQL() && old.nv !== S.u.ten ? old.ncc || '' : (F.ncc || ''), chu:F.chu, sdt:F.nosdt ? '' : F.sdt, nosdt:!!F.nosdt, dt:numDec(F.dt) || '', vung:F.vung, xa:F.xa, tinh:F.tinh, lat:F.lat, lng:F.lng, ss:F.ss, src:F.src || (F.ss != null ? 'gps' : ''), anh:F.anh, cay};
+  // 2. Có người khác sửa vườn này trong lúc mình đang mở form: không đè, mở số mới và nhắc phần mình đã sửa
+  if (old && F.v0 && (old.sua || 0) !== F.sua0) {
+    const minh = changes(F.v0, baseTu(F, old)).flat(), themAnh = F.anh.filter(a => !F.v0.anh.includes(a));
+    boForm(); S.F = {...formTu(old), goiY:minh.length ? minh : null};
+    S.F.anh = S.F.anh.concat(themAnh).slice(0, 6);
+    render(); window.scrollTo(0,0); toast('Vườn này vừa có người khác sửa. App đã mở số mới nhất, chưa lưu phần của bạn.', 8000); return;
+  }
+  // 6. Số hoặc ngày trông lạ thì hỏi lại một lần
+  const nghi = [];
+  F.cay.forEach(c => {
+    const o = F.v0 && F.v0.cay.find(x => x.loai === c.loai), doiNgay = !o || o.bd !== c.bd || o.kt !== c.kt, sl = num(c.sl);
+    if (doiNgay && c.kt < today()) nghi.push(`${c.loai}: ngày thu ${dmy(c.bd)} → ${dmy(c.kt)} đã qua rồi`);
+    if (doiNgay && diffD(c.bd, c.kt) > 183) nghi.push(`${c.loai}: thời gian thu dài ${diffD(c.bd, c.kt)} ngày (${dmy(c.bd)} → ${dmy(c.kt)})`);
+    if ((!o || num(o.sl) !== sl) && isKg(c.loai) && sl < 100) nghi.push(`${c.loai}: sản lượng dự kiến chỉ ${sl.toLocaleString('vi-VN')} kg. Ô này ghi theo kg (1 tấn ghi 1000)`);
+  });
+  if (nghi.length && F.hoi !== nghi.join()) {
+    F.hoi = nghi.join();
+    $('#ferr').innerHTML = `<div class="box w"><b>Kiểm lại trước khi lưu:</b><br>${nghi.map(esc).join('<br>')}<button class="btn2" data-act="savef" style="margin-top:8px">Đúng rồi, lưu luôn</button></div>`;
+    window.scrollTo({top:0, behavior:'smooth'}); return;
+  }
+  const base = baseTu(F, old);
   const backup = JSON.stringify(D);   // lưu không được thì trả lại như cũ, tránh tạo vườn trùng
   let v;
   if (F.id) {
@@ -619,7 +655,7 @@ function saveF(){
     D.vuon.push(v);
   }
   if (isNCC()) v.nccSua = {t:now(), ai:S.u.ten};
-  const goc = F.id ? (v.sua || 0) : null; v.sua = (goc || 0) + 1;   // máy chủ so số này: lệch là có người khác vừa sửa
+  const goc = F.id ? (F.sua0 ?? v.sua ?? 0) : null; v.sua = (goc || 0) + 1;   // máy chủ so số này: lệch là có người khác vừa sửa
   const sv = {...v}; delete sv.ls; delete sv.nccSua; delete sv.xoa;
   if (!push({act:'luu', v:JSON.parse(JSON.stringify(sv)), moi:!F.id, goc, ghi, noi})) { D = JSON.parse(backup); return; }
   toast(DEMO ? (S.off ? 'Đã lưu trên máy. Có sóng lại app tự gửi lên.' : 'Đã lưu vườn') : 'Đã lưu. Xem góc trên: "Đã lưu hết" là Việt Farm đã nhận');
@@ -761,13 +797,13 @@ function vLoc(){
 }
 // skip: bỏ qua một số điều kiện lọc (để bảng tổng hợp vẫn hiện đủ các dòng khi đang chọn một dòng)
 function filtered(skip = []){
-  const f = S.f, t = today(), q = f.q.toLowerCase(), on = k => f[k] && !skip.includes(k);
+  const f = S.f, t = today(), q = khongDau(f.q), on = k => f[k] && !skip.includes(k);
   let ms, me; if (on('m')) { const [y,m] = f.m.split('-').map(Number); ms = `${f.m}-01`; me = ymd(new Date(y, m, 0)); }
   const we = f.wk ? ymd(new Date(pd(f.wk).getTime() + 6 * 864e5)) : '';
   return pairs().filter(({v,c}) => (!on('c') || c.loai === f.c) && (!on('v') || v.vung === f.v) && (!on('n') || v.nv === f.n)
     && (!f.ncc || v.ncc === f.ncc) && (!f.sua || v.nccSua)
     && (!on('m') || (c.bd <= me && c.kt >= ms)) && (!f.lech || Math.abs(lech(c) ?? 0) > LECH) && (!on('wk') || (c.bd <= we && c.kt >= f.wk)) && (!f.con || c.kt >= t)
-    && (!q || v.chu.toLowerCase().includes(q) || String(v.sdt).replace(/\s/g,'').includes(q.replace(/\s/g,''))))
+    && (!q || khongDau(v.chu).includes(q) || String(v.sdt).replace(/\s/g,'').includes(q.replace(/\s/g,''))))
     .sort(SORTS[f.sx || 'ngay'][1]);
 }
 const SORTS = {
@@ -1106,6 +1142,8 @@ document.addEventListener('click', e => {
   if (t.dataset.open) { e.preventDefault(); S.menu = false; S.open = t.dataset.open; go(); window.scrollTo(0,0); return; }
   if (t.dataset.tab) {
     if (S.tab === 'them') { sync(); saveDraft(); }
+    S.hoiSua = false;
+    if (t.dataset.tab === 'them' && S.F && S.F.id) { if (dangSua(S.F)) S.hoiSua = true; else { boForm(); S.F = null; } }
     stopGps(); S.pick = false; S.menu = false; S.open = null; S.tab = t.dataset.tab; go(); window.scrollTo(0,0); return;
   }
   const a = t.dataset.act;
@@ -1126,23 +1164,25 @@ document.addEventListener('click', e => {
     // Vườn còn trên máy chủ: mở bản MỚI NHẤT (không đè phần người khác vừa sửa) + nhắc các ô mình đã sửa.
     // Vườn mới bị từ chối / vườn đã mất: mở lại nguyên bản mình nhập.
     const cur = vById(h.v.id), v = cur && !cur.xoa ? cur : h.v;
-    S.F = JSON.parse(JSON.stringify({id:cur && !cur.xoa ? v.id : undefined, goiY:cur && !cur.xoa ? h.ghi : null, ncc:v.ncc || '', chu:v.chu, sdt:v.sdt, nosdt:!!v.nosdt, dt:String(v.dt ?? '').replace('.', ','), vung:v.vung, xa:v.xa, tinh:v.tinh, lat:v.lat, lng:v.lng, ss:v.ss, src:v.src, anh:v.anh, cay:v.cay.map(c => ({...blankCay(), ...c}))}));
+    S.F = cur && !cur.xoa ? {...formTu(v), goiY:h.ghi} : {...formTu(v), id:undefined, sua0:undefined, v0:undefined};
     D.hong.splice(i, 1); save(); S.open = null; S.tab = 'them'; go(); window.scrollTo(0,0); toast(cur && !cur.xoa ? 'Đã mở số mới nhất. Xem khung vàng: sửa lại phần của bạn.' : 'Đã mở lại bản của bạn. Xem lại rồi bấm Lưu vườn.', 6000);
   }
   else if (a === 'hongbo') { if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Bấm lần nữa để bỏ'; return; } (D.hong || []).splice(+t.dataset.i, 1); save(); render(); }
   else if (a === 'edit') {
     const v = vById(t.dataset.id); if (!v) return;
     if (hasDraft(S.F)) { toast('Đang có vườn mới nhập dở. Lưu vườn đó, hoặc bấm "Bỏ phần đang nhập", rồi mới sửa vườn khác.', 6000); S.open = null; S.tab = 'them'; go(); return; }
-    S.F = JSON.parse(JSON.stringify({id:v.id, ncc:v.ncc || '', chu:v.chu, sdt:v.sdt, nosdt:!!v.nosdt, dt:String(v.dt ?? '').replace('.', ','), vung:v.vung, xa:v.xa, tinh:v.tinh, lat:v.lat, lng:v.lng, ss:v.ss, src:v.src, anh:v.anh, cay:v.cay.map(c => ({...blankCay(), ...c}))}));
-    S.open = null; S.tab = 'them'; go(); window.scrollTo(0,0);
+    if (S.F && S.F.id && S.F.id !== v.id && dangSua(S.F)) { toast('Đang sửa dở một vườn khác. Lưu hoặc hủy vườn đó trước.', 6000); S.open = null; S.tab = 'them'; go(); return; }
+    if (!(S.F && S.F.id === v.id && dangSua(S.F))) S.F = formTu(v);
+    S.hoiSua = false; S.open = null; S.tab = 'them'; go(); window.scrollTo(0,0);
   }
+  else if (a === 'bosua') { stopGps(); boForm(); S.F = null; S.hoiSua = false; render(); window.scrollTo(0,0); }
   else if (a === 'cancelf') { stopGps(); const id = S.F.id; S.F = null; S.open = id; go(); }
   else if (a === 'clearf') { if (t.dataset.sure) { stopGps(); S.F = null; render(); window.scrollTo(0,0); toast('Đã bỏ phần đang nhập'); } else { t.dataset.sure = 1; t.textContent = 'Bấm lần nữa để bỏ hết phần đang nhập'; } }
   else if (a === 'gps') gpsStart();
   else if (a === 'gpsuse') gpsUse();
   else if (a === 'gpsstop') { stopGps(); reGps(); }
   else if (a === 'addcay') { sync(); S.F.cay.push(blankCay()); render(); const n = $(`#crop${S.F.cay.length - 1}`); if (n) n.scrollIntoView({behavior:'smooth', block:'start'}); }
-  else if (a === 'delcay') { sync(); S.F.cay.splice(+t.dataset.i, 1); render(); }
+  else if (a === 'delcay') { sync(); S.F.cay.splice(+t.dataset.i, 1); boForm(); render(); }
   else if (a === 'delimg') { sync(); S.F.anh.splice(+t.dataset.i, 1); render(); }
   else if (a === 'savef') { if (t.dataset.busy) return; t.dataset.busy = 1; try { saveF(); } finally { if (t.isConnected) delete t.dataset.busy; } }
   else if (a === 'sum') { S.f.sum = t.dataset.m; drawLoc(); }
@@ -1207,6 +1247,7 @@ function saveDraft(){
   catch(e) { try { localStorage.setItem(KEY + '_nhap', JSON.stringify({...S.F, anh:[]})); } catch(x) {} }
 }
 document.addEventListener('input', e => {
+  if (e.target.matches('[data-c$=":sl"],[data-c$=":vf"]')) { const [i, k] = e.target.dataset.c.split(':'), p = $(`#v${i}_${k}`); if (p) p.textContent = docSo(e.target.value, unitOf(S.F.cay[+i].loai)); }
   if (e.target.closest('[data-f],[data-c]')) { clearTimeout(draftT); draftT = setTimeout(() => { sync(); saveDraft(); }, 400); }
   if (e.target.id === 'fq') { S.f.q = e.target.value; drawLoc(); }
   if (e.target.id === 'tkq' && !e.isComposing) { S.tkq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#tkq'); if (n) { n.focus(); n.setSelectionRange(p, p); } }
