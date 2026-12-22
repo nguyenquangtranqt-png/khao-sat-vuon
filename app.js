@@ -3,7 +3,7 @@
 // Link máy chủ (Google Apps Script, dữ liệu về Google Sheet của Việt Farm). Để trống = chạy bản demo: số giả, lưu trên máy.
 const API = 'https://script.google.com/macros/s/AKfycbyjL9Q5uMqmNg4nGmCNiURBuxQElXrymMkj30TbqJFC2cNKZZjVeWuCR7zz9fR9WlGM/exec';
 const DEMO = !API;
-const VER = (DEMO ? 'demo ' : '') + '2.5 (22/12/2026)';
+const VER = (DEMO ? 'demo ' : '') + '2.6 (22/12/2026)';
 const KEY = DEMO ? 'ksv_demo_v1' : 'ksv_v2', UKEY = DEMO ? 'ksv_user' : 'ksv_ma';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -364,10 +364,25 @@ function vMenu(){
 
 /* ---------- Sắp thu ---------- */
 function pairs(){ const r = []; live().forEach(v => v.cay.forEach(c => r.push({v, c}))); return r; }
+// Tình trạng: thẻ trong danh sách tính theo từng cây; chấm bản đồ tính cả vườn, lấy cây gấp nhất.
+const TT = {do:['#c0392b','Cần kiểm lại'], cam:['#e8772e','Đang thu'], vang:['#e0b000','Thu trong 7 ngày'], xanh:['#1e6b3a','Còn xa ngày thu'], xam:['#8a948c','Đã thu xong']};
+function tinhTrang(v, cay = v.cay){
+  const t = today(), t7 = addD(7), con = cay.filter(c => c.kt >= t);
+  if (!con.length) return 'xam';
+  if (con.some(c => Math.abs(lech(c) ?? 0) > LECH) || ((v.kiem || v.ngay) <= addD(-14) && con.some(c => c.bd <= t7))) return 'do';
+  if (con.some(c => c.bd <= t)) return 'cam';
+  return con.some(c => c.bd <= t7) ? 'vang' : 'xanh';
+}
+// Hàng nút màu: vừa là chú giải vừa là bộ lọc. ds = tình trạng của từng dòng (để đếm), chon = màu đang lọc.
+function nutMau(act, ds, chon){
+  return `<div class="tts">${Object.entries(TT).map(([k,[m,t]]) => `<button class="${chon === k ? 'on' : ''}" data-act="${act}" data-v="${k}" aria-pressed="${chon === k}"><i style="background:${m}"></i>${t} <b>${ds.filter(x => x === k).length}</b></button>`).join('')}</div>`;
+}
+const ttGiai = `<p class="mut xs">Đỏ = ngày thu báo lệch quá ${LECH} ngày so với ngày trồng, hoặc đã tới lúc thu mà 14 ngày chưa ai kiểm số.</p>`;
 function card(v, c, note){
+  const [mau, tenTT] = TT[tinhTrang(v, [c])];
   const l = lech(c), lt = l != null && Math.abs(l) > LECH ? `<span class="tag e">lệch ${Math.abs(l)} ngày</span>` : '';
   const ns = v.nccSua && !isNCC() ? '<span class="tag e">NCC vừa sửa</span>' : '';
-  return `<button class="card" data-open="${esc(v.id)}"><div class="ct"><b>${esc(v.chu)}</b><span>${ns}${lt} <span class="tag">${esc(c.loai)}</span></span></div>
+  return `<button class="card" data-open="${esc(v.id)}" style="border-left:7px solid ${mau}"><div class="xs ttn"><i style="background:${mau}"></i>${tenTT}</div><div class="ct"><b>${esc(v.chu)}</b><span>${ns}${lt} <span class="tag">${esc(c.loai)}</span></span></div>
   <div class="mut xs">${esc(v.vung)} · thu ${dm(c.bd)} → ${dm(c.kt)}${note ? ` · <b style="color:var(--act)">${note}</b>` : ''}</div>
   <div class="sm">Bán cho Việt Farm <b>${qty(c.loai, c.vf)}</b> <span class="mut">/ dự kiến ${qty(c.loai, c.sl)}${c.gia ? ` · ${fmt(c.gia)}đ/${unitOf(c.loai)}` : ''}</span></div></button>`;
 }
@@ -389,7 +404,7 @@ function vSap(){
   const ns = isNCC() ? 0 : live().filter(v => v.nccSua).length;
   const top = (ns ? `<button class="box w card" data-act="xemsua" style="text-align:left"><b>${ns} vườn nhà cung cấp vừa sửa</b><br><span class="xs">Bấm để xem và kiểm lại</span></button>` : '')
     + (!DEMO && D.q.length ? `<div class="box w sm">${D.q.length} thay đổi đang chờ gửi về Việt Farm. Có sóng app tự gửi, đừng xóa app.</div>` : '');
-  return vHong() + top + vHoiSo() + (isNCC() ? '' : '<button class="btn2" data-act="bantin" style="margin:0 0 12px">Bản tin tuần tới (ảnh gửi Zalo)</button>') + (out || `<div class="empty">${isNCC() && !live().length ? 'Chưa có vườn nào. Bấm nút dưới để nhập vườn đầu tiên.' : 'Chưa có vườn nào sắp thu trong 30 ngày tới.'}<br><br><button class="btn" data-tab="them">${I.plus}Thêm vườn</button></div>`);
+  return (live().length ? nutMau('ttsap', pairs().map(p => tinhTrang(p.v, [p.c])), '') : '') + vHong() + top + vHoiSo() + (isNCC() ? '' : '<button class="btn2" data-act="bantin" style="margin:0 0 12px">Bản tin tuần tới (ảnh gửi Zalo)</button>') + (out || `<div class="empty">${isNCC() && !live().length ? 'Chưa có vườn nào. Bấm nút dưới để nhập vườn đầu tiên.' : 'Chưa có vườn nào sắp thu trong 30 ngày tới.'}<br><br><button class="btn" data-tab="them">${I.plus}Thêm vườn</button></div>`);
 }
 
 // Còn 7 ngày tới ngày thu mà hơn 7 ngày chưa ai kiểm số thì hỏi lại.
@@ -872,7 +887,7 @@ function months(){ const r = [], d = new Date(); d.setDate(1); d.setMonth(d.getM
 function vLoc(){
   const f = S.f, ms = months();
   const opt = (arr, cur, all) => `<option value="">${all}</option>` + arr.map(x => `<option value="${esc(x[0])}" ${x[0] === cur ? 'selected' : ''}>${esc(x[1])}</option>`).join('');
-  return `<input id="fq" placeholder="Tìm tên chủ vườn, SĐT…" value="${esc(f.q)}" aria-label="Tìm kiếm">
+  return `<div id="locmau"></div>${ttGiai}<input id="fq" placeholder="Tìm tên chủ vườn, SĐT…" value="${esc(f.q)}" aria-label="Tìm kiếm">
   <div class="row"><div><label for="fc">Loại cây</label><select id="fc">${opt(cayDangCo().map(x => [x,x]), f.c, 'Tất cả')}</select></div>
   <div><label for="fv">Vùng</label><select id="fv">${opt(D.vung.map(x => [x.ten,x.ten]), f.v, 'Tất cả')}</select></div></div>
   <div class="row"><div><label for="fm">Có thu trong tháng</label><select id="fm">${opt(ms.map(m => [m, `Tháng ${+m.slice(5)}/${m.slice(0,4)}`]), f.m, 'Bất kỳ')}</select></div>
@@ -890,7 +905,7 @@ function filtered(skip = []){
   const we = f.wk ? ymd(new Date(pd(f.wk).getTime() + 6 * 864e5)) : '';
   return pairs().filter(({v,c}) => (!on('c') || c.loai === f.c) && (!on('v') || v.vung === f.v) && (!on('n') || v.nv === f.n)
     && (!f.ncc || v.ncc === f.ncc) && (!f.sua || v.nccSua)
-    && (!on('m') || (c.bd <= me && c.kt >= ms)) && (!f.lech || Math.abs(lech(c) ?? 0) > LECH) && (!on('wk') || (c.bd <= we && c.kt >= f.wk)) && (!f.con || c.kt >= t)
+    && (!on('m') || (c.bd <= me && c.kt >= ms)) && (!f.lech || Math.abs(lech(c) ?? 0) > LECH) && (!on('wk') || (c.bd <= we && c.kt >= f.wk)) && (!on('con') || c.kt >= t || f.tt === 'xam') && (!on('tt') || tinhTrang(v, [c]) === f.tt)
     && (!q || khongDau(v.chu).includes(q) || String(v.sdt).replace(/\s/g,'').includes(q.replace(/\s/g,''))))
     .sort(SORTS[f.sx || 'ngay'][1]);
 }
@@ -961,7 +976,7 @@ function thieuRows(W, vu){
 function vThieu(){
   const f = S.f, vu = f.vu || 'ALL';
   if (!D.kh) return `<div class="box w">Chưa có kế hoạch năm. ${isQL() ? 'Vào menu (dấu 3 chấm) → <b>Danh mục cây & kế hoạch năm</b> → tải file kế hoạch.' : 'Nhờ quản lý tải file kế hoạch năm lên app.'}</div>`;
-  const T = thieuRows(weekly(filtered(['wk','m','c']), 10), vu);
+  const T = thieuRows(weekly(filtered(['wk','m','c','tt']), 10), vu);
   const nam = D.kh.nam, sau = nam && T.some(b => +b.w.e.slice(0,4) > nam);
   const seg = `<div class="seg sm2">${Object.entries(VU).map(([k,t]) => `<button class="${vu === k ? 'on' : ''}" data-act="vu" data-m="${k}">${t}</button>`).join('')}</div>`;
   return seg + `<p class="mut xs">KH = kế hoạch kinh doanh${D.kh.gia ? ' (<b>số giả của bản demo</b>)' : ''}, chia từ tháng ra tuần. Vườn = số các vườn đã khảo sát dự kiến bán cho VF (tổng mọi vườn, chưa chia miền). Thiếu = KH − Vườn: số cần tìm mua thêm. Đơn vị: tấn.${sau ? ` Tuần sang năm ${nam + 1}: tạm dùng kế hoạch ${nam}.` : ''}</p>` +
@@ -977,8 +992,9 @@ function drawLoc(){
   const nV = new Set(P.map(p => p.v.id)).size, K = P.filter(p => isKg(p.c.loai)), sl = K.reduce((s,p) => s + p.c.sl, 0), vf = K.reduce((s,p) => s + p.c.vf, 0);
   const cayVf = P.filter(p => !isKg(p.c.loai)).reduce((s,p) => s + p.c.vf, 0);
   const f = S.f;
-  const chosen = [f.q && `Tìm "${esc(f.q)}"`, f.c && `Cây: ${esc(f.c)}`, f.v && `Vùng: ${esc(f.v)}`, f.m && `Tháng ${+f.m.slice(5)}/${f.m.slice(0,4)}`,
+  const chosen = [f.tt && `Tình trạng: ${TT[f.tt][1]}`, f.q && `Tìm "${esc(f.q)}"`, f.c && `Cây: ${esc(f.c)}`, f.v && `Vùng: ${esc(f.v)}`, f.m && `Tháng ${+f.m.slice(5)}/${f.m.slice(0,4)}`,
     f.n && `Người nhập: ${esc(f.n)}`, f.ncc && `NCC: ${esc(f.ncc)}`, f.sua && 'NCC vừa sửa', f.wk && `Tuần ${dm(f.wk)}`, f.lech && 'Lệch ngày thu'].filter(Boolean);
+  const nm = $('#locmau'); if (nm) nm.innerHTML = nutMau('ttloc', filtered(['tt', 'con']).map(p => tinhTrang(p.v, [p.c])), f.tt);
   out.innerHTML = `<div class="m3"><div><span class="mut xs">Số vườn</span><b>${nV}</b></div><div><span class="mut xs">Dự kiến</span><b>${tan(sl)}</b><span class="xs mut">tấn</span></div><div><span class="mut xs">Bán cho VF</span><b>${tan(vf)}</b><span class="xs mut">tấn</span></div></div>
   ${cayVf ? `<p class="mut xs" style="margin:6px 0 0">Ngoài ra món tính theo cây: bán cho VF ${fmt(cayVf)} cây.</p>` : ''}
   ${isNCC() ? '' : `<h2>Tổng hợp</h2>${vSum()}`}
@@ -986,7 +1002,7 @@ function drawLoc(){
   <h2 id="dsv">Danh sách: ${P.length} dòng</h2>
   <div class="row" style="align-items:end"><div><label for="fsx">Xếp theo</label><select id="fsx">${Object.entries(SORTS).map(([k,s]) => `<option value="${k}" ${(f.sx || 'ngay') === k ? 'selected' : ''}>${s[0]}</option>`).join('')}</select></div>
   <div style="flex:0 0 auto"><button class="btn2" data-act="tofilter" style="min-height:46px">${I.list}Bộ lọc</button></div></div>
-  <div class="box ${chosen.length ? 'w' : 'ok'} sm" style="margin-top:10px">${chosen.length ? `Đang lọc: ${chosen.join(' · ')} <button class="x" data-act="clearall" style="color:inherit;text-decoration:underline">Bỏ hết lọc</button>` : 'Đang xem tất cả vườn'}${f.con ? ' · ẩn vườn đã thu xong' : ''}</div>
+  <div class="box ${chosen.length ? 'w' : 'ok'} sm" style="margin-top:10px">${chosen.length ? `Đang lọc: ${chosen.join(' · ')} <button class="x" data-act="clearall" style="color:inherit;text-decoration:underline">Bỏ hết lọc</button>` : 'Đang xem tất cả vườn'}${f.con && f.tt !== 'xam' ? ' · ẩn vườn đã thu xong' : ''}</div>
   ${P.length ? P.map(p => card(p.v, p.c, p.c.kt < today() ? 'đã thu xong' : '')).join('') : '<p class="empty">Không có vườn nào khớp bộ lọc.</p>'}`;
 }
 function loadXLSX(){ return window.XLSX ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'xlsx.full.min.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
@@ -1006,7 +1022,7 @@ async function exportX(){
     // Sheet theo tuần: hàng = tuần, cột = loại cây (tấn bán cho VF)
     const W = weekly(filtered(['wk','m']), 10), cs = cayDangCo().filter(x => W.some(w => w.by[x]));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(W.map(w => ({'Tuần':`${dmy(w.s)} - ${dmy(w.e)}`, ...Object.fromEntries(cs.map(x => [x + ' (tấn)', +((w.by[x] || 0) / 1000).toFixed(2)])), 'Tổng (tấn)':+(w.tot / 1000).toFixed(2)}))), 'Theo tuần');
-    if (D.kh) { const vu = S.f.vu || 'ALL', T = thieuRows(weekly(filtered(['wk','m','c']), 10), vu);
+    if (D.kh) { const vu = S.f.vu || 'ALL', T = thieuRows(weekly(filtered(['wk','m','c','tt']), 10), vu);
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(T.flatMap(b => b.rows.map(r => ({'Tuần':`${dmy(b.w.s)} - ${dmy(b.w.e)}`, 'Miền':VU[vu], 'Loại cây':r.x, 'Mã hàng':r.ma, 'KH (tấn)':+(r.k / 1000).toFixed(2), 'Vườn (tấn)':+(r.co / 1000).toFixed(2), 'Thiếu (tấn)':+(Math.max(0, r.t) / 1000).toFixed(2)})))), 'Thiếu so KH'); }
     XLSX.writeFile(wb, name + '.xlsx'); toast('Đã tải file Excel về thư mục Tải xuống');
   } catch(e) {
@@ -1166,12 +1182,14 @@ async function doiTen(){
 }
 
 /* ---------- Bản đồ ---------- */
+const mapVuon = () => live().filter(v => !S.mapCay || v.cay.some(c => c.loai === S.mapCay));
+const mapTT = v => tinhTrang(v, S.mapCay ? v.cay.filter(c => c.loai === S.mapCay) : v.cay);
 function vMap(){
   return `<select id="mc" aria-label="Lọc loại cây trên bản đồ"><option value="">Tất cả loại cây</option>${cayDangCo().map(x => `<option ${x === S.mapCay ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
-  <div class="chips">${cayDangCo().map(x => `<span><i style="background:${colorOf(x)}"></i>${esc(x)}</span>`).join('')}</div>
+  ${nutMau('ttmap', mapVuon().map(mapTT), S.mapTT)}
   <div id="map"></div>
   <div class="row" style="margin-top:10px"><button class="btn2" data-act="me">${I.pin}Vị trí của tôi</button></div>
-  <p class="mut xs">Màu chấm theo loại cây chính của vườn. Bấm vào chấm để xem và chỉ đường.</p>`;
+  <p class="mut xs">Bấm vào chấm để xem và chỉ đường. Bấm nút màu để chỉ hiện vườn có tình trạng đó, bấm lần nữa để hiện lại hết. Vườn nhiều loại cây lấy màu của cây gấp nhất.</p>${ttGiai}`;
 }
 function drawMap(){
   if (!window.L) { $('#map').innerHTML = '<p class="empty">Không tải được bản đồ (chưa có mạng).</p>'; return; }
@@ -1182,12 +1200,11 @@ function drawMap(){
   (S.layer === 'vt' ? veTinh : duong).addTo(M);
   L.control.layers({'Bản đồ đường':duong, 'Vệ tinh':veTinh}, null, {collapsed:false, position:'topright'}).addTo(M);
   M.on('baselayerchange', e => S.layer = e.layer === veTinh ? 'vt' : 'duong');
-  const V = live().filter(v => !S.mapCay || v.cay.some(c => c.loai === S.mapCay));
+  const V = mapVuon().filter(v => !S.mapTT || mapTT(v) === S.mapTT);
   const pts = [];
   V.forEach(v => {
-    const main = (S.mapCay && v.cay.find(c => c.loai === S.mapCay)) || v.cay[0];
-    const col = colorOf(main.loai);
-    const html = `<b>${esc(v.chu)}</b><br>${v.cay.map(c => `${esc(c.loai)}: ${qty(c.loai, c.vf)} cho VF · thu ${dm(c.bd)}`).join('<br>')}<br>
+    const [col, tenTT] = TT[mapTT(v)];
+    const html = `<b>${esc(v.chu)}</b> · ${tenTT}<br>${v.cay.map(c => `${esc(c.loai)}: ${qty(c.loai, c.vf)} cho VF · thu ${dm(c.bd)}`).join('<br>')}<br>
       <a href="https://www.google.com/maps/dir/?api=1&destination=${v.lat},${v.lng}" target="_blank" rel="noopener">Chỉ đường</a> · <a href="#" data-open="${esc(v.id)}">Xem chi tiết</a>`;
     L.circleMarker([v.lat, v.lng], {radius:11, color:'#fff', weight:2, fillColor:col, fillOpacity:.95}).addTo(M).bindPopup(html, {maxWidth:230, autoPanPaddingTopLeft:[60, 120], autoPanPaddingBottomRight:[20, 20]});   // chừa chỗ nút phóng to + chọn lớp bản đồ, khỏi che khung
     pts.push([v.lat, v.lng]);
@@ -1292,14 +1309,17 @@ document.addEventListener('click', e => {
   else if (a === 'cqpick') { const i = +t.dataset.i, h = $(`[data-c="${i}:loai"]`); if (h) h.value = t.dataset.v; sync(); render(); const n = $(`#crop${i}`); if (n) n.scrollIntoView({block:'start'}); }
   else if (a === 'tai') { menu(false); taiVe(true); }
   else if (a === 'daxem') { const v = vById(t.dataset.id); if (v) { delete v.nccSua; push({act:'daxem', id:v.id}); render(); } }
-  else if (a === 'xemsua') { Object.assign(S.f, {sua:true, con:false}); S.tab = 'loc'; go(); }
+  else if (a === 'ttsap') { Object.assign(S.f, {c:'', v:'', m:'', n:'', q:'', wk:'', ncc:'', lech:false, sua:false, tt:t.dataset.v}); S.tab = 'loc'; go(); }
+  else if (a === 'ttloc') { S.f.tt = S.f.tt === t.dataset.v ? '' : t.dataset.v; drawLoc(); }
+  else if (a === 'ttmap') { S.mapTT = S.mapTT === t.dataset.v ? '' : t.dataset.v; render(); }
+  else if (a === 'xemsua') { Object.assign(S.f, {tt:'', sua:true, con:false}); S.tab = 'loc'; go(); }
   else if (a === 'tkthem') tkDo('them', $('#tkten').value, $('#tkloai').value);
   else if (a === 'tkkhoa' || a === 'tkma') { if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Bấm lần nữa để chắc chắn'; return; } tkDo(a === 'tkkhoa' ? 'khoa' : 'doima', t.dataset.t); }
   else if (a === 'doitenmo') { S.doiTen = true; menu(true); setTimeout(() => { const e = $('#tenmoi'); if (e) e.focus(); }, 50); }
   else if (a === 'doiten') doiTen();
   else if (a === 'pickc') { S.f.c = S.f.c === t.dataset.v ? '' : t.dataset.v; const s = $('#fc'); if (s) s.value = S.f.c; drawLoc(); }
   else if (a === 'pickw') { S.f.wk = S.f.wk === t.dataset.v ? '' : t.dataset.v; drawLoc(); }
-  else if (a === 'clearall') { Object.assign(S.f, {c:'', v:'', m:'', n:'', q:'', wk:'', ncc:'', lech:false, sua:false}); render(); }
+  else if (a === 'clearall') { Object.assign(S.f, {c:'', v:'', m:'', n:'', q:'', wk:'', ncc:'', lech:false, sua:false, tt:''}); render(); }
   else if (a === 'tofilter') window.scrollTo({top:0, behavior:'smooth'});
   else if (['xoa','khoiphuc','xoahan'].includes(a)) { const v = vById(t.dataset.id); if (v && (a === 'xoa' ? canEdit(v) : isQL())) delAct(t, v); }
   else if (a === 'xlsx') exportX();
