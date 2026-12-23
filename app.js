@@ -3,7 +3,7 @@
 // Link máy chủ (Google Apps Script, dữ liệu về Google Sheet của Việt Farm). Để trống = chạy bản demo: số giả, lưu trên máy.
 const API = 'https://script.google.com/macros/s/AKfycbyjL9Q5uMqmNg4nGmCNiURBuxQElXrymMkj30TbqJFC2cNKZZjVeWuCR7zz9fR9WlGM/exec';
 const DEMO = !API;
-const VER = (DEMO ? 'demo ' : '') + '2.7 (22/12/2026)';
+const VER = (DEMO ? 'demo ' : '') + '2.8 (23/12/2026)';
 const KEY = DEMO ? 'ksv_demo_v1' : 'ksv_v2', UKEY = DEMO ? 'ksv_user' : 'ksv_ma';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -106,6 +106,7 @@ function load(){
   if (!D || !Array.isArray(D.vuon)) D = DEMO ? seed() : {vuon:[], nv:[], cay:[], dm:{}, sp:[], vung:[], kh:null, q:[]};
   // Dữ liệu từ bản cũ (chưa có danh mục cây / kế hoạch): bổ sung, không đụng số vườn.
   if (!D.dm) D.dm = {};
+  if (!D.db || typeof D.db !== 'object') D.db = {};
   if (!Array.isArray(D.q) || D.q.some(x => typeof x !== 'object')) D.q = [];
   if (!Array.isArray(D.hong)) D.hong = [];
   D.cay.forEach(x => { if (!D.dm[x]) D.dm[x] = DM_DEF[x] ? {...DM_DEF[x], tam:true} : {ma:'', td:'', tk:''}; });
@@ -192,8 +193,10 @@ async function flush(){
     }
   } finally { flushing = false; updPill(); }
   if (hong && !D.q.length) { taiVe(); return; }
-  if ((n || hong) && !D.q.length) { if (!S.F || S.tab !== 'them') render(); }
+  if ((n || hong) && !D.q.length) { if (!dangNhap()) render(); }
 }
+// Đang gõ dở (vườn hoặc dự báo) thì không vẽ lại màn hình, khỏi mất chỗ đang gõ
+const dangNhap = () => !S.open && ((S.F && S.tab === 'them') || (S.dbF && S.tab === 'db'));
 function hongThem(op, tb){
   if (op.act !== 'luu' || !op.v) return;
   D.hong = (D.hong || []).concat([{t:now(), id:op.v.id, chu:op.v.chu, tb, ghi:op.ghi || [], v:op.v, moi:!!op.moi}]).slice(-20);
@@ -215,6 +218,7 @@ async function sendOp(op){
   if (j.v) { const k = D.vuon.findIndex(x => x.id === j.v.id); if (k >= 0) D.vuon[k] = j.v; else D.vuon.push(j.v); }
   if (j.bo) D.vuon = D.vuon.filter(x => x.id !== j.bo);
   if (j.nv) D.nv = j.nv;
+  if (j.dbk) D.db[j.dbk] = j.dbv;
 }
 // Lấy số mới nhất từ máy chủ (gửi hết phần chờ trước, để không ghi đè cái đang chờ)
 let taiLuc = 0;
@@ -223,17 +227,19 @@ async function taiVe(bao){
   await flush(); if (D.q.length) { if (bao) toast('Còn phần chưa gửi được. Có sóng app tự gửi.'); return; }
   try {
     const j = await api('tai');
-    ['vuon','nv','cay','dm','sp','vung','kh'].forEach(k => { if (j[k] !== undefined) D[k] = j[k]; });
+    ['vuon','nv','cay','dm','sp','vung','kh','db'].forEach(k => { if (j[k] !== undefined) D[k] = j[k]; });
     // Trong lúc chờ số về mà người dùng vừa lưu/xóa: áp lại, để vườn vừa lưu không biến mất trên máy.
     D.q.forEach(o => {
       if (o.act === 'luu' && o.v) { const k = D.vuon.findIndex(x => x.id === o.v.id), old = k >= 0 ? D.vuon[k] : null, nv = {...o.v, ls:old ? old.ls : []}; if (old && old.xoa) nv.xoa = old.xoa; if (k >= 0) D.vuon[k] = nv; else D.vuon.push(nv); }
       else if (o.act === 'xoa') { const v = vById(o.id); if (v) v.xoa = {ai:S.u.ten, t:now()}; }
       else if (o.act === 'khoiphuc') { const v = vById(o.id); if (v) delete v.xoa; }
       else if (o.act === 'vandung') { const v = vById(o.id); if (v) v.kiem = today(); }
+      else if (o.act === 'dubao') { const k = o.id + '|' + o.loai; D.db[k] = dbTron(D.db[k] || {}, o); }
+      else if (o.act === 'spthem') { if (!D.sp.some(x => x.ten === o.ten)) D.sp.push({ten:o.ten, dvt:o.dvt, ma:o.maHang}); }
       else if (o.act === 'xoahan') D.vuon = D.vuon.filter(x => x.id !== o.id);
     });
     D.me = j.u; S.u = j.u; taiLuc = Date.now(); save();
-    if (!(S.F && S.tab === 'them' && !S.open)) render(); else updPill();
+    if (!dangNhap()) render(); else updPill();
     if (bao) toast('Đã lấy số mới nhất');
   } catch(e) { if (bao && e.k !== 'ma') toast(e.message, 6000); }
 }
@@ -243,7 +249,7 @@ function dangXuat(tb){
     try { const k = 'ksv_cho_' + D.me.ten, c = JSON.parse(localStorage.getItem(k) || 'null') || {q:[], hong:[]};
       localStorage.setItem(k, JSON.stringify({q:c.q.concat(D.q), hong:(c.hong || []).concat(D.hong || [])})); } catch(e) {}
   }
-  stopGps(); S.u = null; S.ma = ''; S.menu = false; S.open = null; S.F = null;
+  stopGps(); S.u = null; S.ma = ''; S.menu = false; S.open = null; S.F = null; dbDong();
   try { localStorage.removeItem(UKEY); localStorage.removeItem(KEY + '_nhap'); if (!DEMO) localStorage.removeItem(KEY); } catch(x) {}
   if (!DEMO) load();
   render(); if (tb) setTimeout(() => { const e = $('#perr'); if (e) e.textContent = tb; }, 80);
@@ -256,13 +262,15 @@ let M = null, PM = null, watchId = null, gpsTimer = null, installEvt = null;
 function toast(t, ms){ const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', ms || 3200); }
 const isQL = () => !!(S.u && S.u.ql);
 const isNCC = () => !!(S.u && S.u.ncc);
+const isTM = () => !!(S.u && S.u.tm);   // thu mua: sửa được mọi vườn, mọi dự báo; không xóa vườn người khác, không thấy mã
 /* ---------- QUYỀN ----------
    Quản lý: xem, sửa, xóa mọi vườn; thùng rác; danh mục; tài khoản NCC; tải Excel.
-   Nhân viên VF: xem hết; sửa/xóa vườn mình nhập.
+   Thu mua (tm): như cộng tác viên nhưng sửa được mọi vườn và mọi dự báo.
+   Nhân viên VF, cộng tác viên: xem hết; sửa/xóa vườn và dự báo của vườn mình nhập.
    NCC: chỉ thấy vườn gắn tên NCC mình (tự nhập hoặc VF nhập cho), thêm/sửa được, KHÔNG xóa, không tải Excel,
         không thấy tổng hợp, kế hoạch, ô nội bộ VF. Bản thật: máy chủ cũng chặn y hệt (không chỉ ẩn trên app). */
 const visible = v => !isNCC() || v.ncc === S.u.ten;
-const canEdit = v => isQL() || (S.u && (isNCC() ? v.ncc === S.u.ten : v.nv === S.u.ten));
+const canEdit = v => isQL() || isTM() || (S.u && (isNCC() ? v.ncc === S.u.ten : v.nv === S.u.ten));
 const canDel = v => isQL() || (S.u && !isNCC() && v.nv === S.u.ten);
 const nccList = () => D.nv.filter(n => n.ncc);
 const live = () => D.vuon.filter(v => !v.xoa && visible(v));
@@ -321,6 +329,7 @@ async function doLogin(){
 
 /* ---------- Khung chung ---------- */
 const TABS = [['sap','Mùa vụ',I.cal],['them','Thêm vườn',I.plus],['loc','Danh sách',I.list],['map','Bản đồ',I.pin]];
+const tabs = () => isNCC() ? TABS : [TABS[0], ['db','Dự báo',I.route], ...TABS.slice(1)];
 function render(){
   if (S.F && $('[data-f]')) sync();
   if (M) { M.remove(); M = null; }
@@ -332,18 +341,19 @@ function render(){
   else if (S.tab === 'dm' && isQL()) { title = 'Danh mục cây & kế hoạch'; body = vDM(); }
   else if (S.tab === 'tk' && isQL()) { title = 'Tài khoản'; body = vTK(); }
   else if (S.tab === 'them') { title = S.F && S.F.id ? 'Sửa vườn' : 'Thêm vườn'; body = vForm(); }
+  else if (S.tab === 'db' && !isNCC()) { title = S.dbF ? 'Cập nhật dự báo' : 'Dự báo sản lượng'; body = vDB(); }
   else if (S.tab === 'loc') { title = 'Danh sách vườn'; body = vLoc(); }
   else if (S.tab === 'map') { title = 'Bản đồ vườn'; body = vMap(); }
   else { title = 'Mùa vụ'; body = vSap(); }
   const q = D.q.length;
   $('#app').innerHTML = `${DEMO ? '<div class="demo">Bản demo · số liệu giả · lưu trên máy này</div>' : ''}
   <header>${S.open ? `<button class="ib" data-act="back" aria-label="Quay lại">${I.back}</button>` : ''}
-    <h1>${esc(title)}<small>${esc(S.u.ten)}${isQL() ? ' · quản lý' : isNCC() ? ' · nhà cung cấp' : ''}</small></h1>
+    <h1>${esc(title)}<small>${esc(S.u.ten)}${isQL() ? ' · quản lý' : isTM() ? ' · thu mua' : isNCC() ? ' · nhà cung cấp' : ''}</small></h1>
     <button class="pill ${S.off ? 'off' : ''}" data-act="${DEMO ? 'net' : 'tai'}">${pillTxt()}</button>
     <button class="ib" data-act="menu" aria-label="Thêm">${I.menu}</button>
     ${S.menu ? vMenu() : ''}</header>
   <main>${body}</main>
-  <nav class="nav">${TABS.map(t => `<button class="${!S.open && S.tab === t[0] ? 'on' : ''}" data-tab="${t[0]}">${t[2]}${t[1]}</button>`).join('')}</nav>`;
+  <nav class="nav" style="grid-template-columns:repeat(${tabs().length},1fr)">${tabs().map(t => `<button class="${!S.open && S.tab === t[0] ? 'on' : ''}" data-tab="${t[0]}">${t[2]}${t[1]}</button>`).join('')}</nav>`;
   if (!S.open && S.tab === 'map') drawMap();
   if (!S.open && S.tab === 'loc') drawLoc();
   if (!S.open && S.tab === 'them' && S.pick) initPick();
@@ -408,7 +418,7 @@ function vSap(){
     + (!DEMO && D.q.length ? `<div class="box w sm">${D.q.length} thay đổi đang chờ gửi về Việt Farm. Có sóng app tự gửi, đừng xóa app.</div>` : '');
   const trong = mv && P.length ? `<div class="empty">Không có vườn nào ở trạng thái "${TT[mv][1]}".</div>`
     : `<div class="empty">Chưa có vườn nào. Bấm nút dưới để nhập vườn đầu tiên.<br><br><button class="btn" data-tab="them">${I.plus}Thêm vườn</button></div>`;
-  return (P.length ? nutMau('ttsap', K, mv) : '') + vHong() + (mv ? '' : top + vHoiSo() + (isNCC() ? '' : '<button class="btn2" data-act="bantin" style="margin:0 0 12px">Bản tin tuần tới (ảnh gửi Zalo)</button>')) + (out || trong);
+  return (P.length ? nutMau('ttsap', K, mv) : '') + vHong() + (mv ? '' : top + vNhacDB() + vHoiSo() + (isNCC() ? '' : '<button class="btn2" data-act="bantin" style="margin:0 0 12px">Bản tin tuần tới (ảnh gửi Zalo)</button>')) + (out || trong);
 }
 
 // Còn 7 ngày tới ngày thu mà hơn 7 ngày chưa ai kiểm số thì hỏi lại.
@@ -970,15 +980,16 @@ const colorOf = loai => { let h = 0; for (const ch of String(loai)) h = (h * 31 
 // Loại cây đang có trong các vườn (để lọc, bản đồ)
 const cayDangCo = () => [...new Set(live().flatMap(v => v.cay.map(c => c.loai)))].sort((a, b) => a.localeCompare(b, 'vi'));
 function mondayOf(d){ const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
-// Chia đều số bán cho VF của mỗi cây theo số ngày thu, rồi cộng theo tuần (thứ 2 → chủ nhật).
+// Mỗi tuần (thứ 2 → chủ nhật): có dự báo thì lấy dự báo, chưa có thì chia đều số bán cho VF theo số ngày thu.
 function weekly(P, n){
   const W = [], m0 = mondayOf(new Date());
   for (let i = 0; i < n; i++) { const s = new Date(m0); s.setDate(s.getDate() + 7 * i); const e = new Date(s); e.setDate(e.getDate() + 6); W.push({s:ymd(s), e:ymd(e), by:{}, tot:0}); }
-  P.forEach(({c}) => {
+  const TU = W.map(w => tuanTu(pd(w.s))), co = new Set();
+  P.forEach(({v, c}) => {
     if (!isKg(c.loai)) return;   // món tính theo cây không cộng vào tấn
-    const days = Math.max(1, diffD(c.bd, c.kt) + 1), per = c.vf / days;
-    W.forEach(w => { const a = c.bd > w.s ? c.bd : w.s, b = c.kt < w.e ? c.kt : w.e; if (a > b) return;
-      const k = (diffD(a, b) + 1) * per; w.by[c.loai] = (w.by[c.loai] || 0) + k; w.tot += k; });
+    const lap = co.has(dbKey(v, c)); co.add(dbKey(v, c));   // vườn ghi 1 loại cây 2 lần: dự báo chỉ cộng một lần
+    W.forEach((w, i) => { const k = lap && coDB(v, c, TU[i]) ? 0 : slTuan(v, c, TU[i]); if (!k) return;
+      w.by[c.loai] = (w.by[c.loai] || 0) + k; w.tot += k; });
   });
   return W;
 }
@@ -997,7 +1008,7 @@ function vSum(){
   if (mode === 'thieu') return tabs + vThieu();
   const W = weekly(filtered(['wk','m']), 10), mx = Math.max(1, ...W.map(w => w.tot));
   const used = cayDangCo().filter(x => W.some(w => w.by[x]));
-  return tabs + `<p class="mut xs">Số bán cho Việt Farm ước tính mỗi tuần (chia đều theo số ngày thu của từng vườn). Dòng chữ dưới mỗi tuần là số tấn từng sản phẩm (món tính theo cây không cộng vào đây). Bấm một tuần để xem các vườn thu trong tuần đó.</p>
+  return tabs + `<p class="mut xs">Số bán cho Việt Farm mỗi tuần: lấy số dự báo nếu đã nhập, chưa nhập thì chia đều theo số ngày thu. Dòng chữ dưới mỗi tuần là số tấn từng sản phẩm (món tính theo cây không cộng vào đây). Bấm một tuần để xem các vườn thu trong tuần đó.</p>
     <div class="chips">${used.map(x => `<span><i style="background:${colorOf(x)}"></i>${esc(x)}</span>`).join('')}</div>` +
     W.map(w => `<button class="bar wk ${f.wk === w.s ? 'sel' : ''} ${f.wk && f.wk !== w.s ? 'dim' : ''}" data-act="pickw" data-v="${w.s}"><span>${dm(w.s)}–${dm(w.e)}</span>
       <i style="width:${w.tot ? Math.max(2, w.tot / mx * 100) : 0}%;background:none;display:flex">${Object.entries(w.by).map(([k,x]) => `<em style="flex:${x};background:${colorOf(k)}"></em>`).join('')}</i><b>${w.tot ? tanR(w.tot) : '—'}</b></button>
@@ -1084,6 +1095,195 @@ async function exportX(){
   }
 }
 
+/* ---------- Dự báo sản lượng (C Linh yêu cầu 23-12-2026) ----------
+   Số lúc tạo cây (Bán cho VF) là số lý thuyết, app chia đều theo ngày thu. Dự báo là số thực tế người thu mua cập nhật.
+   2 tuần kế tiếp nhập số lượng từng ngày + 1 giá mua cho cả tuần, tuần 3 và 4 nhập tổng cả tuần. Có dự báo thì bảng tổng hợp dùng dự báo.
+   D.db['mã vườn|loại cây'] = {n:{ngày:số lượng}, w:{thứ hai:số lượng}, g:{thứ hai:giá mua}, ai, luc}. NCC không thấy phần này. */
+const DB_NGAY = 2, DB_TUAN = 4, THU = ['CN','T2','T3','T4','T5','T6','T7'];
+const dbKey = (v, c) => v.id + '|' + c.loai;
+const dbOf = (v, c) => (D.db || {})[dbKey(v, c)] || {n:{}, w:{}, g:{}};
+function dbTuans(){   // i = 0 là tuần này, 1..4 là các tuần kế tiếp
+  return Array.from({length:DB_TUAN + 1}, (_, i) => { const m = mondayOf(new Date()); m.setDate(m.getDate() + 7 * i); return tuanTu(m, i); });
+}
+function tuanTu(m, i){ const ngay = Array.from({length:7}, (_, k) => { const d = new Date(m); d.setDate(d.getDate() + k); return ymd(d); }); return {i, s:ngay[0], e:ngay[6], ngay}; }
+const trongVu = (c, d) => c.bd <= d && d <= c.kt;
+const lyThuyet = (c, d) => trongVu(c, d) ? (+c.vf || 0) / Math.max(1, diffD(c.bd, c.kt) + 1) : 0;
+// Số lượng một tuần: có nhập từng ngày thì ngày nào nhập lấy số nhập, ngày chưa nhập lấy số lý thuyết; chỉ nhập tổng tuần thì lấy tổng tuần.
+function slTuan(v, c, w){
+  const d = dbOf(v, c);
+  if (w.ngay.some(x => d.n[x] != null)) return w.ngay.reduce((s, x) => s + (d.n[x] != null ? +d.n[x] : lyThuyet(c, x)), 0);
+  if (d.w[w.s] != null) return +d.w[w.s];
+  return w.ngay.reduce((s, x) => s + lyThuyet(c, x), 0);
+}
+const coDB = (v, c, w) => { const d = dbOf(v, c); return w.ngay.some(x => d.n[x] != null) || d.w[w.s] != null; };
+// Các tuần còn thiếu: tuần 1-2 thiếu số ở ngày đang trong vụ thu hoặc thiếu giá mua của tuần; tuần 3-4 chưa có tổng tuần.
+function dbThieu(v, c, T){
+  const d = dbOf(v, c);
+  return (T || dbTuans()).filter(w => w.i > 0 && (w.i <= DB_NGAY
+    ? w.ngay.some(x => trongVu(c, x) && d.n[x] == null) || (w.ngay.some(x => d.n[x] > 0) && !d.g[w.s])
+    : w.ngay.some(x => trongVu(c, x)) && d.w[w.s] == null && !w.ngay.some(x => d.n[x] != null))).map(w => w.i);
+}
+function dbPairs(T){ T = T || dbTuans(); const co = new Set();
+  return pairs().filter(({v, c}) => { const k = dbKey(v, c); if (co.has(k)) return false;
+    if (!((c.kt >= today() && c.bd <= T[DB_TUAN].e) || T.some(w => coDB(v, c, w)))) return false; co.add(k); return true; }); }
+// Giờ nhắc: 15h thứ 5 (lần 1), 9h thứ 6 (lần 2), 15h thứ 6 tới hết chủ nhật (lần 3) nếu còn cây chưa xong.
+function dbLan(){ const d = new Date(), t = d.getDay(), h = d.getHours(); return t === 4 && h >= 15 ? 1 : t === 5 ? (h >= 15 ? 3 : h >= 9 ? 2 : 1) : t === 6 || t === 0 ? 3 : 0; }
+function vNhacDB(){
+  const L = dbLan(); if (isNCC() || !L) return '';
+  const T = dbTuans(), P = dbPairs(T).filter(p => canEdit(p.v) && dbThieu(p.v, p.c, T).length); if (!P.length) return '';
+  const theo = {}; P.forEach(p => theo[p.v.nv] = (theo[p.v.nv] || 0) + 1);
+  return `<button class="box ${L === 3 ? 'e' : 'w'} card" data-tab="db" style="text-align:left"><b>${L === 3 ? 'Đã quá hạn dự báo' : `Nhắc lần ${L}: cập nhật dự báo`}: còn ${P.length} cây chưa xong</b><br>
+    <span class="xs">Hạn 15h thứ 6. Cần số lượng từng ngày và giá mua của 2 tuần ${dm(T[1].s)}–${dm(T[2].e)}, tổng tuần của 2 tuần sau đó. Bấm để nhập.${isQL() || isTM() ? '<br>Theo người nhập: ' + Object.entries(theo).map(([k, n]) => `${esc(k)} ${n}`).join(' · ') : ''}</span></button>`;
+}
+function vDB(){
+  if (S.dbF) return vDBF();
+  const T = dbTuans(), mode = S.dbm || 'nhap';
+  const seg = `<div class="seg">${[['nhap','Nhập dự báo'],['ss','So sánh dư / thiếu']].map(([k, t]) => `<button class="${mode === k ? 'on' : ''}" data-act="dbm" data-m="${k}">${t}</button>`).join('')}</div>`;
+  if (mode === 'ss') return seg + vSS(T);
+  return seg + `<p class="mut xs">2 tuần kế tiếp nhập số lượng từng ngày, giá mua một số cho cả tuần. Tuần 3 và 4 nhập tổng cả tuần. ${isQL() || isTM() ? 'Bạn cập nhật được mọi vườn.' : 'Bạn cập nhật được các vườn mình nhập.'}</p>
+  <input id="dbq" placeholder="Tìm nhà cung cấp, chủ vườn, sản phẩm…" value="${esc(S.dbq || '')}" autocomplete="off" aria-label="Tìm">
+  <label class="chk"><input type="checkbox" id="dbt" ${S.dbt ? 'checked' : ''}>Chỉ cây chưa nhập xong</label><div id="dbout">${vDBL()}</div>`;
+}
+// So sánh 4 số theo sản phẩm và theo NCC: kế hoạch, đã phân bổ, NCC dự kiến bán (lý thuyết), dự báo (thực tế).
+// NCC: dư/thiếu = dự báo − phân bổ. Sản phẩm: dư/thiếu = dự báo − kế hoạch (chưa có kế hoạch thì so với phân bổ). Lệch trong 5% coi là đủ.
+const maOf = x => (D.sp.find(s => s.ten === x) || {}).ma || dmOf(x).ma || '';
+const NCC_TRONG = 'Chưa gắn NCC';
+function khKy(a, W){ let s = 0; W.forEach(w => w.ngay.forEach(x => { const d = pd(x), m = d.getMonth(); s += (+(a || [])[m] || 0) / new Date(d.getFullYear(), m + 1, 0).getDate(); })); return s; }
+function duThieu(co, can){ if (!can) return null; const t = co - can; return Math.abs(t) <= can * .05 ? {k:'du', t:0, chu:'Đủ'} : t < 0 ? {k:'thieu', t, chu:'Thiếu ' + fmt(-t)} : {k:'thua', t, chu:'Dư ' + fmt(t)}; }
+function ssRows(T){
+  const W = S.ssw ? [T[+S.ssw]] : T.slice(1), vu = S.ssv || 'ALL', regs = vu === 'ALL' ? ['MB','MN'] : [vu], K = D.kh || {}, PB = K.pb || {}, by = {};
+  const mon = (ma, ten) => { const k = ma || ten; return by[k] = by[k] || {k, ma, ten:ten || (K.ten || {})[ma] || ma, dv:ten ? unitOf(ten) : 'kg', kh:0, pb:0, lt:0, db:0, ncc:{}, tam:false}; };
+  const nha = (o, n) => { const k = khongDau(n); return o.ncc[k] = o.ncc[k] || {ten:n, pb:0, lt:0, db:0, tam:false}; };
+  const tenTheoMa = {}; allCay().forEach(x => { const m = maOf(x); if (m && !tenTheoMa[m]) tenTheoMa[m] = x; });
+  const co = new Set();
+  pairs().forEach(({v, c}) => { const lt = W.reduce((s, w) => s + w.ngay.reduce((a, x) => a + lyThuyet(c, x), 0), 0), lap = co.has(dbKey(v, c)); co.add(dbKey(v, c));
+    const db = W.reduce((s, w) => s + (lap && coDB(v, c, w) ? 0 : slTuan(v, c, w)), 0); if (!lt && !db) return;
+    const m = maOf(c.loai), o = mon(m, tenTheoMa[m] || c.loai), n = nha(o, v.ncc || NCC_TRONG), tam = W.some(w => !coDB(v, c, w) && w.ngay.some(x => trongVu(c, x)));
+    [o, n].forEach(z => { z.lt += lt; z.db += db; z.tam = z.tam || tam; }); });
+  regs.forEach(r => Object.entries(PB[r] || {}).forEach(([ma, L]) => Object.entries(L).forEach(([n, a]) => { const x = khKy(a, W); if (!x) return; const o = mon(ma, tenTheoMa[ma]); o.pb += x; nha(o, n).pb += x; })));
+  Object.values(by).forEach(o => { if (o.ma) regs.forEach(r => o.kh += khKy((K[r] || {})[o.ma], W)); o.kq = duThieu(o.db, o.kh || o.pb); });
+  const diem = o => o.kq ? o.kq.t : 1e12;
+  return Object.values(by).sort((a, b) => diem(a) - diem(b));
+}
+function vSS(T){
+  const R = ssRows(T), vu = S.ssv || 'ALL', K = D.kh, loc = S.ssl || '', dem = k => R.filter(o => (o.kq ? o.kq.k : 'chua') === k).length, coPB = K && K.pb && ['MB','MN'].some(r => Object.keys(K.pb[r] || {}).length);
+  const L = R.filter(o => !loc || (o.kq ? o.kq.k : 'chua') === loc), so = (x, tam) => x >= .5 ? fmt(x) + (tam ? '*' : '') : '—';
+  const o3 = (k, t, m) => `<button class="${loc === k ? 'on' : ''}" style="--m:${m};--ch:#fff" data-act="ssl" data-v="${k}" aria-pressed="${loc === k}"><b>${dem(k)}</b>${t}</button>`;
+  return `<div class="row"><select id="ssw" aria-label="Tuần"><option value="">Cả 4 tuần tới</option>${T.slice(1).map(w => `<option value="${w.i}" ${+S.ssw === w.i ? 'selected' : ''}>${dm(w.s)}–${dm(w.e)}</option>`).join('')}</select>
+    <select id="ssv" aria-label="Miền">${Object.entries(VU).map(([k, t]) => `<option value="${k}" ${vu === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+  ${coPB ? '' : `<div class="box w sm" style="margin-top:10px">Chưa có số phân bổ cho nhà cung cấp. ${isQL() ? 'Vào menu → <b>Danh mục cây & kế hoạch năm</b> → tải biểu mẫu KHKD, điền thêm dòng có tên nhà cung cấp rồi tải lên.' : 'Nhờ quản lý tải lên.'}</div>`}
+  <div class="tts" style="margin-top:10px">${o3('thieu', 'Thiếu', '#b42318')}${o3('thua', 'Dư', '#e8772e')}${o3('du', 'Đủ', '#1e8a45')}${o3('chua', 'Chưa có KH', '#56665b')}</div>
+  ${L.map(o => `<details class="wkd ss"><summary><span><b>${esc(o.ten)}</b></span><b class="${!o.kq ? 'mut' : o.kq.k === 'thieu' ? 'red' : o.kq.k === 'du' ? 'gr' : 'cam'}">${o.kq ? o.kq.chu : 'Chưa có KH'}${o.kq && o.kq.t ? ' ' + o.dv : ''}</b>
+    <small>KH ${so(o.kh)} · Phân bổ ${so(o.pb)} · NCC bán ${so(o.lt)} · Dự báo ${so(o.db, o.tam)}</small></summary>
+    <table class="tb"><tr><th>NCC</th><th>Phân bổ</th><th>NCC bán</th><th>Dự báo</th><th>Dư/thiếu</th></tr>
+    ${Object.values(o.ncc).sort((a, b) => (a.db - a.pb) - (b.db - b.pb)).map(n => { const q = duThieu(n.db, n.pb); return `<tr><td>${esc(n.ten)}</td><td>${so(n.pb)}</td><td>${so(n.lt)}</td><td>${so(n.db, n.tam)}</td><td class="${!q ? 'mut' : q.k === 'thieu' ? 'red' : q.k === 'du' ? 'gr' : 'cam'}">${q ? q.t ? (q.t > 0 ? '+' : '−') + fmt(Math.abs(q.t)) : 'đủ' : '—'}</td></tr>`; }).join('')}</table></details>`).join('') || '<p class="empty">Không có sản phẩm nào.</p>'}
+  <p class="mut xs">Bấm tên sản phẩm để xem từng nhà cung cấp. Dư/thiếu của sản phẩm = dự báo − kế hoạch (chưa có kế hoạch thì so với phân bổ). Dư/thiếu của nhà cung cấp = dự báo − phân bổ. Lệch trong 5% là đủ. Dấu * là còn chỗ chưa nhập dự báo, đang tạm lấy số NCC dự kiến bán.${vu === 'ALL' ? '' : ' <b>Dự báo và NCC bán chưa chia miền</b>, là tổng cả 2 miền.'}</p>
+  <button class="btn2" data-act="dbxlsx">${I.dl}Tải Excel dự báo + so sánh</button>`;
+}
+function vDBL(){
+  const T = dbTuans(), q = khongDau(S.dbq || '');
+  const P = dbPairs(T).filter(({v}) => canEdit(v)).map(p => ({...p, th:dbThieu(p.v, p.c, T)}));
+  const L = P.filter(p => (!S.dbt || p.th.length) && (!q || [p.v.ncc, p.v.chu, p.c.loai, p.v.vung].some(x => khongDau(x).includes(q))))
+    .sort((a, b) => (b.th.length > 0) - (a.th.length > 0) || String(a.v.ncc || a.v.chu).localeCompare(String(b.v.ncc || b.v.chu), 'vi') || a.c.loai.localeCompare(b.c.loai, 'vi'));
+  if (!P.length) return '<p class="empty">Chưa có cây nào thu trong 4 tuần tới.</p>';
+  return `<p class="sm"><b>${P.filter(p => !p.th.length).length}/${P.length}</b> cây đã nhập đủ</p>` + (L.length ? L.map(({v, c, th}) => { const d = dbOf(v, c);
+    return `<button class="card" data-act="dbopen" data-k="${esc(dbKey(v, c))}" style="border-left:7px solid ${th.length ? 'var(--ac)' : 'var(--g)'}"><div class="ct"><b>${esc(c.loai)}</b><span class="tag ${th.length ? 'o' : ''}">${th.length ? 'Còn thiếu tuần ' + th.join(', ') : 'Đủ 4 tuần'}</span></div>
+    <div class="sm">${v.ncc ? `<b>${esc(v.ncc)}</b> · ` : ''}vườn ${esc(v.chu)}</div>
+    <div class="mut xs">${T.slice(1).map(w => `${dm(w.s)}: ${coDB(v, c, w) ? '<b>' + fmt(slTuan(v, c, w)) + '</b>' : '—'}`).join(' · ')}${d.luc ? `<br>${esc(d.ai)} cập nhật ${esc(d.luc)}` : ''}</div></button>`; }).join('') : '<p class="empty">Không có cây nào khớp.</p>');
+}
+function dbTim(k){ const i = k.indexOf('|'), v = vById(k.slice(0, i)), c = v && !v.xoa && v.cay.find(x => x.loai === k.slice(i + 1)); return c ? {v, c} : null; }
+function dbMo(k){
+  const p = dbTim(k); if (!p) { toast('Cây này không còn trong vườn'); return; }
+  const d = dbOf(p.v, p.c), val = {}, so = x => x ? fmt(x) : x === 0 ? '0' : '';
+  dbTuans().forEach(w => { if (w.i <= DB_NGAY) { w.ngay.forEach(x => { if (d.n[x] != null) val['s:' + x] = so(d.n[x]); }); if (d.g[w.s]) val['g:' + w.s] = fmt(d.g[w.s]); } else if (d.w[w.s] != null) val['w:' + w.s] = so(d.w[w.s]); });
+  S.dbF = {k, val, goc:JSON.stringify(val)}; dbNhap(); go(); window.scrollTo(0, 0);
+}
+const dbSua = () => !!S.dbF && JSON.stringify(S.dbF.val) !== S.dbF.goc;
+function dbNhap(){ try { if (dbSua()) localStorage.setItem(KEY + '_nhapdb', JSON.stringify(S.dbF)); else localStorage.removeItem(KEY + '_nhapdb'); } catch(e) {} }
+function dbDong(){ S.dbF = null; dbNhap(); }
+function vDBF(){
+  const p = dbTim(S.dbF.k); if (!p) { dbDong(); return '<p class="empty">Cây này không còn trong vườn.</p>'; }
+  const {v, c} = p, T = dbTuans(), V = S.dbF.val, u = unitOf(c.loai), d = dbOf(v, c), t = today(), lat = c.lat ?? v.lat, lng = c.lng ?? v.lng;
+  const o = (k, ph, lab) => `<input data-db="${k}" inputmode="decimal" value="${esc(V[k] || '')}" placeholder="${esc(ph)}" aria-label="${lab}" autocomplete="off">`;
+  const ngay = w => `<div class="row dbg"><div><label for="dbg${w.i}">Giá mua cả tuần (đ/${u})</label>${o('g:' + w.s, c.gia ? fmt(c.gia) : '', 'Giá mua tuần').replace('<input', `<input id="dbg${w.i}"`)}</div>
+    <div><label for="dbd${w.i}">Mỗi ngày như nhau (${u})</label><div class="row"><input id="dbd${w.i}" data-dbd="${w.i}" inputmode="decimal" autocomplete="off"><button class="btn2" data-act="dbdien" data-i="${w.i}" style="flex:0 0 auto;width:auto">Điền</button></div></div></div>
+    <div class="dbn">${w.ngay.filter(x => x >= t).map(x => `<label class="${trongVu(c, x) ? '' : 'ngoai'}"><span>${THU[pd(x).getDay()]} ${dm(x)}</span>${o('s:' + x, trongVu(c, x) ? fmt(lyThuyet(c, x)) : 'ngoài vụ', 'Số lượng ' + dm(x))}</label>`).join('')}</div>`;
+  return `<div class="crop" style="border-left-color:var(--g)"><div class="ct"><b>${esc(c.loai)}</b><span class="tag">thu ${dmn(c.bd)} → ${dmn(c.kt)}</span></div>
+    <p class="sm" style="margin:6px 0">${v.ncc ? `Nhà cung cấp: <b>${esc(v.ncc)}</b><br>` : ''}Vườn: <b>${esc(v.chu)}</b> · ${esc([v.xa, v.vung].filter(Boolean).join(', '))}${v.dt ? ` · ${esc(String(v.dt).replace('.', ','))} ha` : ''}<br>
+    Lý thuyết: bán cho VF ${qty(c.loai, c.vf)}, khoảng ${fmt(lyThuyet(c, c.bd))} ${u}/ngày${c.gia ? ` · giá muốn bán ${fmt(c.gia)}đ` : ''}${d.luc ? `<br><span class="mut xs">${esc(d.ai)} cập nhật lúc ${esc(d.luc)}</span>` : ''}</p>
+    <div class="row"><a class="btn2" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" rel="noopener">${I.route}Chỉ đường</a>
+    <button class="btn2" data-act="dbsualo" data-id="${esc(v.id)}">${I.edit}Đổi lô thửa</button></div></div>
+  ${T.map(w => { const ten = w.i ? `Tuần ${w.i}` : 'Tuần này', lt = w.ngay.reduce((s, x) => s + lyThuyet(c, x), 0);
+    return `<details class="wkd" ${w.i && (w.ngay.some(x => trongVu(c, x)) || coDB(v, c, w)) ? 'open' : ''}><summary><span>${ten}: ${dm(w.s)}–${dm(w.e)}</span><b id="dbt${w.i}">${!w.ngay.some(x => trongVu(c, x)) && !coDB(v, c, w) ? '<span class="mut">ngoài vụ thu</span>' : dbTongTxt(w, u)}</b></summary>
+    ${w.i <= DB_NGAY ? ngay(w) : `<label for="dbw${w.i}">Tổng cả tuần (${u})</label><div style="margin-bottom:10px">${o('w:' + w.s, lt ? fmt(lt) : 'ngoài vụ thu', 'Tổng tuần ' + w.i).replace('<input', `<input id="dbw${w.i}"`)}</div>`}</details>`; }).join('')}
+  <p class="mut xs">Số mờ trong ô là số lý thuyết app chia đều. Ngày không có hàng thì ghi 0. Để trống là chưa dự báo.</p>
+  <button class="btn" data-act="dbluu">Lưu dự báo</button><button class="btn2" data-act="dbhuy" style="margin-top:8px">Quay lại danh sách</button>`;
+}
+function dbTongTxt(w, u){ const V = S.dbF.val, K = w.i <= DB_NGAY ? w.ngay.map(x => V['s:' + x]) : [V['w:' + w.s]], L = K.filter(x => x != null && x !== ''); return L.length ? `${fmt(L.reduce((s, x) => s + num(x), 0))} ${u}` : 'chưa nhập'; }
+function dbDien(i){
+  const p = dbTim(S.dbF.k), w = dbTuans()[i], x0 = $(`[data-dbd="${i}"]`).value.trim();
+  if (!p || !x0) { toast('Gõ số lượng mỗi ngày trước'); return; }
+  const N = w.ngay.filter(x => x >= today() && trongVu(p.c, x)); if (!N.length) { toast('Tuần này ngoài vụ thu của cây. Có hàng thì gõ từng ngày.', 5000); return; }
+  N.forEach(x => S.dbF.val['s:' + x] = x0);
+  dbNhap(); render();
+}
+function dbLuu(){
+  const p = dbTim(S.dbF.k); if (!p || !canEdit(p.v)) { toast('Bạn không cập nhật được vườn này'); return; }
+  const V = S.dbF.val, cu = dbOf(p.v, p.c), gui = {n:{}, w:{}, g:{}}; let xau = '';
+  const doc = x => { x = String(x ?? '').trim(); if (!x) return null; if (!/^[\d.,\s]+$/.test(x)) { xau = x; return 0; } return num(x); };
+  const so = (f, k, o) => { const s = doc(V[o]), c0 = cu[f][k]; if (s === null ? c0 != null : s !== c0) gui[f][k] = s; };
+  dbTuans().forEach(t => { if (t.i > DB_NGAY) { so('w', t.s, 'w:' + t.s); return; } so('g', t.s, 'g:' + t.s); t.ngay.filter(x => x >= today()).forEach(x => so('n', x, 's:' + x)); });
+  if (xau) { toast(`Xem lại số "${xau}"`, 6000); return; }
+  if (!['n','w','g'].some(f => Object.keys(gui[f]).length)) { dbDong(); toast('Không có gì thay đổi'); render(); return; }
+  const k = S.dbF.k, truoc = D.db[k]; D.db[k] = dbTron(cu, gui);
+  if (!push({act:'dubao', id:p.v.id, loai:p.c.loai, ...gui})) { if (truoc) D.db[k] = truoc; else delete D.db[k]; return; }
+  const con = dbThieu(p.v, p.c); dbDong(); render(); window.scrollTo(0, 0);
+  toast(con.length ? `Đã lưu. Còn thiếu số hoặc giá ở tuần ${con.join(', ')}.` : 'Đã lưu, đủ 4 tuần', 5000);
+}
+// Trộn ô vừa đổi vào số đang có (null = xóa ô), giống cách máy chủ làm
+function dbTron(cu, gui){ const x = {n:{...cu.n}, w:{...cu.w}, g:{...cu.g}, ai:S.u.ten, luc:now()}; ['n','w','g'].forEach(f => Object.entries(gui[f] || {}).forEach(([k, y]) => { if (y === null) delete x[f][k]; else x[f][k] = y; })); return x; }
+// Excel dự báo: từng ngày (2 tuần kế tiếp, kể cả tuần này) và tổng theo sản phẩm. Không có SĐT chủ vườn.
+async function dbExcel(){
+  try {
+    toast('Đang chuẩn bị file Excel…'); await loadXLSX();
+    const T = dbTuans(), P = dbPairs(T), ma = maOf;
+    const chung = (v, c) => ({'Nhà cung cấp':v.ncc || '', 'Chủ vườn':v.chu, 'Mã hàng':ma(c.loai), 'Sản phẩm':c.loai, 'ĐVT':unitOf(c.loai)});
+    const lo = (v, c) => ({'Vùng':v.vung, 'Xã/phường':v.xa, 'Diện tích (ha)':v.dt || '', 'Vĩ độ':c.lat ?? v.lat, 'Kinh độ':c.lng ?? v.lng, 'Bắt đầu thu':dmy(c.bd), 'Kết thúc thu':dmy(c.kt), 'Người nhập vườn':v.nv, 'Người dự báo':dbOf(v, c).ai || '', 'Lúc cập nhật':dbOf(v, c).luc || '', 'Mã vườn':v.id});
+    const tron = x => Math.round(x * 10) / 10;
+    const ngay = P.flatMap(({v, c}) => T.slice(0, DB_NGAY + 1).flatMap(w => w.ngay.filter(x => x >= today() && (trongVu(c, x) || dbOf(v, c).n[x] != null)).map(x => { const d = dbOf(v, c).n[x];
+      return {...chung(v, c), 'Ngày':dmy(x), 'Thứ':THU[pd(x).getDay()], 'SL dự báo':d ?? '', 'Giá mua tuần (đ)':dbOf(v, c).g[w.s] || '', 'SL lý thuyết':tron(lyThuyet(c, x)), ...lo(v, c)}; })));
+    const tuan = P.map(({v, c}) => ({...chung(v, c), ...Object.fromEntries(T.slice(1).map(w => [`Tuần ${dm(w.s)}-${dm(w.e)}`, tron(slTuan(v, c, w))])), 'Còn thiếu tuần':dbThieu(v, c, T).join(', '), ...lo(v, c)}));
+    const ky = S.ssw ? `${dm(T[+S.ssw].s)}-${dm(T[+S.ssw].e)}` : `${dm(T[1].s)}-${dm(T[4].e)}`, R = ssRows(T), chu = q => q ? q.k === 'du' ? 'Đủ' : q.k === 'thieu' ? 'Thiếu' : 'Dư' : '';
+    const ssSP = R.map(o => ({'Kỳ':ky, 'Miền kế hoạch':VU[S.ssv || 'ALL'], 'Mã hàng':o.ma, 'Sản phẩm':o.ten, 'ĐVT':o.dv, 'Kế hoạch':tron(o.kh), 'Phân bổ NCC':tron(o.pb), 'NCC dự kiến bán':tron(o.lt), 'Dự báo':tron(o.db), 'Dự báo − Kế hoạch':o.kh ? tron(o.db - o.kh) : '', 'Dự báo − Phân bổ':o.pb ? tron(o.db - o.pb) : '', 'Kết quả':chu(o.kq), 'Còn chỗ chưa dự báo':o.tam ? 'x' : ''}));
+    const ssN = R.flatMap(o => Object.values(o.ncc).map(n => ({'Kỳ':ky, 'Mã hàng':o.ma, 'Sản phẩm':o.ten, 'ĐVT':o.dv, 'Nhà cung cấp':n.ten, 'Phân bổ':tron(n.pb), 'NCC dự kiến bán':tron(n.lt), 'Dự báo':tron(n.db), 'Dư (+) / thiếu (−)':n.pb ? tron(n.db - n.pb) : '', 'Kết quả':chu(duThieu(n.db, n.pb)), 'Còn chỗ chưa dự báo':n.tam ? 'x' : ''})));
+    const wb = XLSX.utils.book_new(), them = (ten, R) => { const ws = XLSX.utils.json_to_sheet(R); ws['!cols'] = Object.keys(R[0] || {a:1}).map(k => ({wch:Math.max(11, k.length + 2)})); XLSX.utils.book_append_sheet(wb, ws, ten); };
+    them('Theo ngày', ngay); them('Theo tuần', tuan); them('So sánh sản phẩm', ssSP); them('So sánh NCC', ssN);
+    XLSX.writeFile(wb, `Du_bao_san_luong_${today()}.xlsx`); toast('Đã tải file Excel về thư mục Tải xuống');
+  } catch(e) { toast('Chưa tạo được file Excel. Có sóng thì thử lại.', 6000); }
+}
+// Biểu mẫu kế hoạch kinh doanh: đúng 2 sheet KHKD_MN, KHKD_MB, điền sẵn số đang dùng.
+// Dòng để trống Nhà cung cấp = kế hoạch chung của món; dòng có tên = số phân bổ cho nhà cung cấp đó. Sửa xong tải lên lại bằng nút "Tải file kế hoạch năm".
+async function xuatMauKH(){
+  try {
+    toast('Đang chuẩn bị biểu mẫu…'); await loadXLSX();
+    const K = D.kh || {MB:{}, MN:{}, ten:{}}, nam = K.nam || new Date().getFullYear(), ten = {};
+    D.sp.filter(x => x.ma && x.dvt === 'kg').forEach(x => { if (!ten[x.ma]) ten[x.ma] = x.ten; });
+    Object.entries(K.ten || {}).forEach(([m, t]) => ten[m] = t); ['MB','MN'].forEach(r => Object.keys(K[r] || {}).forEach(m => { if (!ten[m]) ten[m] = ''; }));
+    const wb = XLSX.utils.book_new(), M12 = Array.from({length:12}, (_, i) => i);
+    [['KHKD_MN','MN'],['KHKD_MB','MB']].forEach(([sn, r]) => {
+      const ws = XLSX.utils.aoa_to_sheet([['Mã hàng','Tên hàng','ĐVT','Nhà cung cấp', ...M12.map(i => `KHKD T${i + 1}`)], ...Object.keys(ten).sort().flatMap(m => [['', K[r] && K[r][m]], ...Object.entries((K.pb && K.pb[r] || {})[m] || {})].map(([n, a]) => [m, ten[m], 'kg', n, ...M12.map(i => a && a[i] ? a[i] : '')]))]);
+      ws['!cols'] = [{wch:11}, {wch:34}, {wch:6}, {wch:24}, ...M12.map(() => ({wch:10}))]; XLSX.utils.book_append_sheet(wb, ws, sn); });
+    XLSX.writeFile(wb, `BIEU_MAU_KHKD_${nam}.xlsx`); toast('Đã tải biểu mẫu về thư mục Tải xuống');
+  } catch(e) { toast('Chưa tạo được biểu mẫu. Có sóng thì thử lại.', 6000); }
+}
+function spThem(){
+  const ten = String($('#spten').value || '').replace(/\s+/g, ' ').trim(), dvt = $('#spdvt').value, ma = String($('#spma').value || '').trim().toUpperCase();
+  if (ten.length < 2) { toast('Nhập tên sản phẩm trước'); return; }
+  if (D.sp.some(x => khongDau(x.ten) === khongDau(ten))) { toast('Sản phẩm này đã có'); return; }
+  D.sp.push({ten, dvt, ma}); if (!push({act:'spthem', ten, dvt, maHang:ma})) { D.sp.pop(); return; }
+  toast(`Đã thêm ${ten}`); render();
+}
+
 /* ---------- Danh mục cây & kế hoạch năm (chỉ quản lý) ---------- */
 function vDM(){
   const K = D.kh, m = new Date().getMonth(), nMa = r => K && K[r] ? Object.keys(K[r]).length : 0;
@@ -1092,11 +1292,17 @@ function vDM(){
   const kt = (r, ma) => K && K[r] && K[r][ma] ? tan(K[r][ma][m]) : '—';
   return `<h2>Kế hoạch kinh doanh năm</h2>${khBox}
   <label class="btn" style="margin:0 0 6px">${I.dl}Tải file kế hoạch năm (Excel)<input type="file" accept=".xlsx,.xls,.xlsm" data-kh hidden></label>
-  <p class="mut xs">Chọn nguyên file <b>BC_THU_MUA_2026.xlsx</b> (hoặc file Kế hoạch kinh doanh), không cần sửa gì. App tự đọc sheet <b>KHKD MB</b> và <b>KHKD MN</b>: cột Mã hàng và KHKD T1…T12 (kg). Có kế hoạch mới thì tải lại file, số cũ được thay.${DEMO ? ' Bản demo: file chỉ đọc và lưu trên máy này, không gửi đi đâu.' : ''}</p>
+  <button class="btn2" data-act="khmau" style="margin:0 0 6px">${I.dl}Tải biểu mẫu KHKD (2 sheet: KHKD_MN, KHKD_MB)</button>
+  <p class="mut xs">Chọn nguyên file <b>BC_THU_MUA_2026.xlsx</b> (hoặc file Kế hoạch kinh doanh), hoặc <b>biểu mẫu KHKD</b> tải ở nút trên rồi điền số. Trong biểu mẫu: dòng để trống cột <b>Nhà cung cấp</b> là kế hoạch chung; muốn phân bổ thì thêm dòng cùng mã hàng, ghi đúng tên nhà cung cấp như trong app. App tự đọc sheet <b>KHKD MB</b> và <b>KHKD MN</b>: cột Mã hàng và KHKD T1…T12 (kg). Có kế hoạch mới thì tải lại file, số cũ được thay.${DEMO ? ' Bản demo: file chỉ đọc và lưu trên máy này, không gửi đi đâu.' : ''}</p>
   <h2>Danh sách sản phẩm (${D.sp.length} món)</h2>
   <p class="mut xs">Nhà cung cấp chỉ chọn được loại cây trong danh sách này. Nhân viên chọn được cả loại cây ở mục dưới. Thay danh sách: tải file Excel có cột <b>Tên</b> (vd "Tên TM"), <b>ĐVT</b> (kg / cây / trái), <b>Mã hàng</b> (nếu có).</p>
   <details class="alt"><summary>Xem danh sách</summary><p class="sm">${D.sp.map(x => `${esc(x.ten)} <span class="mut">(${esc(x.dvt)})</span>`).join(' · ')}</p></details>
   <label class="btn2" style="margin:8px 0 6px">${I.dl}Tải file danh sách sản phẩm<input type="file" accept=".xlsx,.xls,.xlsm" data-spf hidden></label>
+  <h2>Thêm 1 sản phẩm mới</h2>
+  <label for="spten">Tên sản phẩm</label><input id="spten" autocomplete="off" placeholder="vd CAI BO XOI" autocapitalize="characters">
+  <div class="row"><div><label for="spdvt">ĐVT</label><select id="spdvt"><option value="kg">kg</option><option value="cây">cây / trái</option></select></div>
+  <div><label for="spma">Mã hàng (nếu có)</label><input id="spma" autocomplete="off" placeholder="vd RL0309" autocapitalize="characters"></div></div>
+  <button class="btn2" data-act="spthem" style="margin-top:10px">${I.plus}Thêm sản phẩm</button>
   <h2>Loại cây (thêm riêng cho nhân viên)</h2>
   <p class="mut xs">Mã hàng: để khớp với kế hoạch. Số ngày từ trồng đến thu và số ngày thu kéo dài: để app tính ngày thu dự kiến từ ngày trồng. Số ghi "tạm" là số tham khảo chung, nên sửa theo thực tế vùng mình. Sửa xong tự lưu.</p>
   ${D.cay.map((x, i) => { const d = dmOf(x), ten = K && d.ma && K.ten[d.ma];
@@ -1131,8 +1337,8 @@ async function importKH(file){
   try {
     toast('Đang đọc file kế hoạch…', 8000); await loadXLSX();
     const wb = XLSX.read(await file.arrayBuffer(), {type:'array'});
-    const kh = {MB:{}, MN:{}, ten:{}, file:file.name, luc:now(), nam:+((file.name.match(/20\d\d/) || [])[0]) || new Date().getFullYear()};
-    let nr = 0, bo = 0;
+    const kh = {MB:{}, MN:{}, pb:{MB:{}, MN:{}}, ten:{}, file:file.name, luc:now(), nam:+((file.name.match(/20\d\d/) || [])[0]) || new Date().getFullYear()};
+    let nr = 0, bo = 0, npb = 0; const la = new Set(), tk = Object.fromEntries(nccList().map(n => [khongDau(n.ten), n.ten]));
     wb.SheetNames.forEach(sn => {
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1, raw:true, defval:null});
       const isMa = x => /^m[ãa]\s*h[àa]ng$/i.test(String(x ?? '').trim());
@@ -1140,13 +1346,15 @@ async function importKH(file){
       const H = rows[hi].map(x => String(x ?? '').trim()), mc = {};
       H.forEach((x, j) => { const q = x.match(/^(?:KHKD|FC|SL)?\s*T\s*0?(\d{1,2})$/i); if (q && +q[1] >= 1 && +q[1] <= 12 && mc[+q[1]] == null) mc[+q[1]] = j; });
       if (Object.keys(mc).length < 12) return;
-      const cMa = H.findIndex(isMa), cTen = H.findIndex(x => /^t[êe]n\s*h[àa]ng$/i.test(x)), cDvt = H.findIndex(x => /^[đd]vt$/i.test(x)), cVung = H.findIndex(x => /^v[ùu]ng$/i.test(x));
-      const vs = /\bMB\b|B[ẮA]C/i.test(sn) ? 'MB' : /\bMN\b|NAM/i.test(sn) ? 'MN' : null;
+      const cMa = H.findIndex(isMa), cTen = H.findIndex(x => /^t[êe]n\s*h[àa]ng$/i.test(x)), cDvt = H.findIndex(x => /^[đd]vt$/i.test(x)), cVung = H.findIndex(x => /^v[ùu]ng$/i.test(x)), cNcc = H.findIndex(x => /^(nha cung cap|ncc|ten ncc)$/.test(khongDau(x)));
+      const vs = /(^|[^A-Z])MB([^A-Z]|$)|B[ẮA]C/i.test(sn) ? 'MB' : /(^|[^A-Z])MN([^A-Z]|$)|NAM/i.test(sn) ? 'MN' : null;
       rows.slice(hi + 1).forEach(r => {
         if (!r) return; const ma = String(r[cMa] ?? '').trim().toUpperCase(); if (!/^[A-Z]{2}\d{3,}$/.test(ma)) return;
         if (cDvt >= 0 && r[cDvt] && !/^kg$/i.test(String(r[cDvt]).trim())) { bo++; return; }
         const cv = cVung >= 0 ? String(r[cVung] ?? '').trim().toUpperCase() : '', vu = /^(MB|MN)$/.test(cv) ? cv : vs; if (!vu) return;
-        const a = kh[vu][ma] || (kh[vu][ma] = Array(12).fill(0));
+        let ncc = cNcc >= 0 ? String(r[cNcc] ?? '').replace(/\s+/g, ' ').trim() : '';
+        if (ncc) { if (!Object.keys(mc).some(m => Number(r[mc[m]]))) return; const t = tk[khongDau(ncc)]; if (t) ncc = t; else la.add(ncc); npb++; }
+        const O = ncc ? (kh.pb[vu][ma] = kh.pb[vu][ma] || {}) : kh[vu], ko = ncc || ma, a = O[ko] || (O[ko] = Array(12).fill(0));
         for (let m = 1; m <= 12; m++) a[m - 1] += Number(r[mc[m]]) || 0;
         if (cTen >= 0 && r[cTen]) kh.ten[ma] = String(r[cTen]).trim(); nr++;
       });
@@ -1155,7 +1363,7 @@ async function importKH(file){
     const old = D.kh; D.kh = kh;
     if (!push({act:'kh', kh})) { D.kh = old; return; }
     const thieu = D.cay.filter(x => dmOf(x).ma && !kh.MB[dmOf(x).ma] && !kh.MN[dmOf(x).ma]);
-    toast(`Đã đọc kế hoạch: ${Object.keys(kh.MB).length} mã Bắc, ${Object.keys(kh.MN).length} mã Nam${bo ? ` (bỏ ${bo} dòng không tính bằng kg)` : ''}.${thieu.length ? ` Chưa khớp mã: ${thieu.join(', ')}.` : ''}`, 8000);
+    toast(`Đã đọc kế hoạch: ${Object.keys(kh.MB).length} mã Bắc, ${Object.keys(kh.MN).length} mã Nam${npb ? `, ${npb} dòng phân bổ NCC` : ''}${bo ? ` (bỏ ${bo} dòng không tính bằng kg)` : ''}.${la.size ? ` TÊN NCC CHƯA CÓ TÀI KHOẢN: ${[...la].slice(0, 8).join(', ')}${la.size > 8 ? '…' : ''}. Sửa tên cho khớp rồi tải lại.` : ''}${thieu.length ? ` Chưa khớp mã: ${thieu.join(', ')}.` : ''}`, la.size ? 15000 : 8000);
     render();
   } catch(e) { toast('Không đọc được file này. Mở thử bằng Excel xem file có lỗi không.', 7000); }
 }
@@ -1179,22 +1387,22 @@ async function importSP(file){
 }
 
 /* ---------- Tài khoản (chỉ quản lý) ---------- */
-const LOAI = {ql:'Quản lý', nv:'Nhân viên', ncc:'Nhà cung cấp'};
-const loaiOf = n => n.ql ? 'ql' : n.ncc ? 'ncc' : 'nv';
+const LOAI = {ql:'Quản lý', tm:'Thu mua', nv:'Cộng tác viên', ncc:'Nhà cung cấp'};
+const loaiOf = n => n.ql ? 'ql' : n.tm ? 'tm' : n.ncc ? 'ncc' : 'nv';
 function vTK(){
   const q = khongDau(S.tkq || ''), N = D.nv.filter(n => !q || khongDau(n.ten).includes(q) || String(n.pin || '').includes(q));
   const dem = n => D.vuon.filter(v => !v.xoa && (n.ncc ? v.ncc === n.ten : v.nv === n.ten)).length;
   const row = n => `<div class="crop"><div class="ct"><b>${esc(n.ten)}</b><span>${n.khoa ? '<span class="tag e">đang khóa</span>' : ''}</span></div>
     <p class="sm" style="margin:4px 0">Mã đăng nhập: <b style="letter-spacing:2px">${esc(n.pin || '—')}</b> · ${dem(n)} vườn${n.goc && n.goc !== n.ten ? ` · tên gốc: ${esc(n.goc)}` : ''}</p>
-    ${n.ten === S.u.ten ? '' : `<div class="row"><button class="btn2" data-act="tkkhoa" data-t="${esc(n.ten)}">${n.khoa ? 'Mở khóa' : 'Khóa'}</button><button class="btn2" data-act="tkma" data-t="${esc(n.ten)}">Đổi mã mới</button></div>`}</div>`;
+    ${n.ten === S.u.ten ? '' : `<div class="row"><button class="btn2" data-act="tkkhoa" data-t="${esc(n.ten)}">${n.khoa ? 'Mở khóa' : 'Khóa'}</button><button class="btn2" data-act="tkma" data-t="${esc(n.ten)}">Đổi mã mới</button></div>${n.ql || n.ncc ? '' : `<button class="btn2" data-act="tkloaidoi" data-t="${esc(n.ten)}" style="margin-top:8px">${n.tm ? 'Chuyển thành Cộng tác viên' : 'Chuyển thành Thu mua (sửa được mọi vườn)'}</button>`}`}</div>`;
   return `<p class="mut xs">Gửi mã cho từng người qua Zalo riêng. Khóa: người đó vào app không được nữa, dữ liệu vẫn giữ. Đổi mã: mã cũ hết dùng (khi lộ mã).</p>
   <h2>Thêm tài khoản</h2>
   <div class="row"><div><label for="tkten">Tên</label><input id="tkten" autocomplete="off" placeholder="vd: NCC Minh Tâm"></div>
-  <div><label for="tkloai">Loại</label><select id="tkloai"><option value="ncc">Nhà cung cấp</option><option value="nv">Nhân viên</option><option value="ql">Quản lý</option></select></div></div>
+  <div><label for="tkloai">Loại</label><select id="tkloai"><option value="ncc">Nhà cung cấp</option><option value="nv">Cộng tác viên</option><option value="tm">Thu mua</option><option value="ql">Quản lý</option></select></div></div>
   <button class="btn" data-act="tkthem">${I.plus}Tạo tài khoản, cấp mã</button>
   <h2>Danh sách (${D.nv.length})</h2>
   <input id="tkq" placeholder="Tìm tên hoặc mã…" value="${esc(S.tkq || '')}" autocomplete="off">
-  ${['ql','nv','ncc'].map(k => { const L = N.filter(n => loaiOf(n) === k); return L.length ? `<h2>${LOAI[k]} (${L.length})</h2>` + L.map(row).join('') : ''; }).join('')}`;
+  ${['ql','tm','nv','ncc'].map(k => { const L = N.filter(n => loaiOf(n) === k); return L.length ? `<h2>${LOAI[k]} (${L.length})</h2>` + L.map(row).join('') : ''; }).join('')}`;
 }
 async function tkDo(sub, ten, loai){
   ten = String(ten || '').replace(/\s+/g, ' ').trim();
@@ -1205,7 +1413,8 @@ async function tkDo(sub, ten, loai){
   if (DEMO) {
     const ma = () => { let m; do { m = String(100000 + Math.floor(Math.random() * 900000)); } while (D.nv.some(n => n.pin === m)); return m; };
     const n = D.nv.find(x => x.ten === ten);
-    if (sub === 'them') D.nv.push({ten, pin:ma(), ql:loai === 'ql', ncc:loai === 'ncc'});
+    if (sub === 'them') D.nv.push({ten, pin:ma(), ql:loai === 'ql', tm:loai === 'tm', ncc:loai === 'ncc'});
+    else if (sub === 'loai' && n) n.tm = loai === 'tm';
     else if (sub === 'khoa' && n) n.khoa = !n.khoa;
     else if (sub === 'doima' && n) n.pin = ma();
     save();
@@ -1214,7 +1423,7 @@ async function tkDo(sub, ten, loai){
     catch(e) { toast(e.message, 7000); return; }
   }
   const n = D.nv.find(x => x.ten === ten);
-  toast(sub === 'them' ? `Đã tạo. Mã của ${ten}: ${n && n.pin}` : sub === 'doima' ? `Mã mới của ${ten}: ${n && n.pin}` : (n && n.khoa ? `Đã khóa ${ten}` : `Đã mở khóa ${ten}`), 8000);
+  toast(sub === 'loai' ? `${ten} giờ là ${LOAI[loaiOf(n)]}` : sub === 'them' ? `Đã tạo. Mã của ${ten}: ${n && n.pin}` : sub === 'doima' ? `Mã mới của ${ten}: ${n && n.pin}` : (n && n.khoa ? `Đã khóa ${ten}` : `Đã mở khóa ${ten}`), 8000);
   render();
 }
 // Mỗi người tự đổi tên hiển thị của mình. Máy chủ đổi luôn tên ở các vườn liên quan.
@@ -1239,10 +1448,14 @@ function mapDiem(){
     return [...(chung.length ? [{v, cay:chung, lat:v.lat, lng:v.lng}] : []), ...C.filter(c => c.lat != null).map(c => ({v, cay:[c], lat:c.lat, lng:c.lng}))]; })
     .map(d => ({...d, tt:ttNhom(d.cay)})).sort((a,b) => (a.tt === 'dang') - (b.tt === 'dang'));   // chấm đang thu vẽ sau cùng cho nằm trên
 }
+// Màu riêng cho từng loại cây (góc vàng trên vòng màu, hai loại cạnh nhau khác hẳn màu)
+const mauCay = () => Object.fromEntries(cayDangCo().map((x, i) => [x, `hsl(${Math.round(i * 137.5) % 360} ${i % 2 ? 85 : 65}% ${[42, 56, 34][i % 3]}%)`]));
 function vMap(){
-  return `${nutMau('ttmap', mapDiem().map(d => d.tt), S.mapTT)}
+  const theo = S.mapMau || 'cay', MC = mauCay(), dem = {}; mapDiem().filter(d => !S.mapTT || d.tt === S.mapTT).forEach(d => d.cay.forEach(c => dem[c.loai] = (dem[c.loai] || 0) + 1));
+  return `<div class="seg">${[['cay','Màu theo sản phẩm'],['tt','Màu theo mùa vụ']].map(([k, t]) => `<button class="${theo === k ? 'on' : ''}" data-act="mapmau" data-m="${k}">${t}</button>`).join('')}</div>${nutMau('ttmap', mapDiem().map(d => d.tt), S.mapTT)}
   <select id="mc" aria-label="Lọc loại cây trên bản đồ"><option value="">Tất cả loại cây</option>${cayDangCo().map(x => `<option ${x === S.mapCay ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
   <div id="map" style="margin-top:10px"></div>
+  ${theo === 'cay' ? `<div class="chips mapcg">${cayDangCo().filter(x => dem[x]).map(x => `<button data-act="mapcay" data-v="${esc(x)}" class="${S.mapCay === x ? 'on' : ''}"><i style="background:${MC[x]}"></i>${esc(x)} <b>${dem[x]}</b></button>`).join('')}</div><p class="mut xs">Bấm tên sản phẩm để chỉ xem món đó, bấm lại để xem hết. Chỗ trồng nhiều loại thì chấm chia nhiều màu.</p>` : ''}
   <div class="row" style="margin-top:10px"><button class="btn2" data-act="me">${I.pin}Vị trí của tôi</button></div>
   <p class="mut xs">Bấm vào chấm để xem và chỉ đường. Cây có định vị riêng hiện thành chấm riêng. Một chỗ nhiều loại cây: còn cây đang thu thì chấm màu đang thu.</p>`;
 }
@@ -1255,11 +1468,13 @@ function drawMap(){
   (S.layer === 'vt' ? veTinh : duong).addTo(M);
   L.control.layers({'Bản đồ đường':duong, 'Vệ tinh':veTinh}, null, {collapsed:false, position:'topright'}).addTo(M);
   M.on('baselayerchange', e => S.layer = e.layer === veTinh ? 'vt' : 'duong');
-  const pts = [];
+  const pts = [], theoCay = (S.mapMau || 'cay') === 'cay', MC = mauCay();
   mapDiem().filter(d => !S.mapTT || d.tt === S.mapTT).forEach(({v, cay, lat, lng, tt}) => {
     const html = `<b>${esc(v.chu)}</b><br>${cay.map(c => `${esc(c.loai)}: ${TT[ttCay(c)][1].toLowerCase()}, ${ttGhi(c)} · ${qty(c.loai, c.vf)} cho VF`).join('<br>')}<br>
       <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}" target="_blank" rel="noopener">Chỉ đường</a> · <a href="#" data-open="${esc(v.id)}">Xem chi tiết</a>`;
-    L.circleMarker([lat, lng], {radius:11, color:'#fff', weight:2, fillColor:TT[tt][0], fillOpacity:.95}).addTo(M).bindPopup(html, {maxWidth:230, autoPanPaddingTopLeft:[60, 120], autoPanPaddingBottomRight:[20, 20]});   // chừa chỗ nút phóng to + chọn lớp bản đồ, khỏi che khung
+    const mau = [...new Set(cay.map(c => MC[c.loai]))], g = 360 / mau.length;
+    (theoCay ? L.marker([lat, lng], {title:v.chu, icon:L.divIcon({className:'', iconSize:[24, 24], iconAnchor:[12, 12], popupAnchor:[0, -10], html:`<i class="cham" style="background:${mau.length > 1 ? `conic-gradient(${mau.map((m, i) => `${m} ${i * g}deg ${(i + 1) * g}deg`).join(',')})` : mau[0]}"></i>`})})
+      : L.circleMarker([lat, lng], {radius:11, color:'#fff', weight:2, fillColor:TT[tt][0], fillOpacity:.95})).addTo(M).bindPopup(html, {maxWidth:230, autoPanPaddingTopLeft:[60, 120], autoPanPaddingBottomRight:[20, 20]});   // chừa chỗ nút phóng to + chọn lớp bản đồ, khỏi che khung
     pts.push([lat, lng]);
   });
   // Giữ nguyên chỗ đang xem khi màn hình vẽ lại; lần đầu thì thu vừa tất cả vườn.
@@ -1281,6 +1496,7 @@ window.addEventListener('popstate', () => {
   if (S.menu) { menu(false); return; }
   const bt = $('#bantin'); if (bt) { bt.remove(); history.pushState({ksv:1}, ''); return; }
   if (S.open) { S.open = null; render(); return; }
+  if (S.tab === 'db' && S.dbF) { if (dbSua() && !S.dbF.bo) { S.dbF.bo = true; history.pushState({ksv:1}, ''); toast('Chưa lưu dự báo. Bấm Quay lại lần nữa để bỏ phần vừa gõ.', 5000); return; } dbDong(); render(); return; }
   if (S.tab !== 'sap') { sync(); stopGps(); S.tab = 'sap'; render(); }
 });
 function menu(on){
@@ -1303,7 +1519,7 @@ document.addEventListener('click', e => {
   if (t.dataset.open) { e.preventDefault(); S.menu = false; S.open = t.dataset.open; go(); window.scrollTo(0,0); return; }
   if (t.dataset.tab) {
     if (S.tab === 'them') { sync(); saveDraft(); }
-    S.hoiSua = false;
+    S.hoiSua = false; if (S.dbF && !dbSua()) dbDong();
     if (t.dataset.tab === 'them' && S.F && S.F.id) { if (dangSua(S.F)) S.hoiSua = true; else { boForm(); S.F = null; } }
     stopGps(); S.pick = false; S.menu = false; S.open = null; S.tab = t.dataset.tab; go(); window.scrollTo(0,0); return;
   }
@@ -1360,6 +1576,19 @@ document.addEventListener('click', e => {
   else if (a === 'pickno') { S.pick = false; S.pickLL = null; render(); }
   else if (a === 'pickok') { if (!S.pickLL) { toast('Chạm lên bản đồ vào chỗ vườn trước'); return; } setLoc(+S.pickLL[0].toFixed(6), +S.pickLL[1].toFixed(6), 'bd'); }
   else if (a === 'dmadd') dmAdd();
+  else if (a === 'spthem') spThem();
+  else if (a === 'khmau') xuatMauKH();
+  else if (a === 'dbm') { S.dbm = t.dataset.m; render(); }
+  else if (a === 'ssl') { S.ssl = S.ssl === t.dataset.v ? '' : t.dataset.v; render(); }
+  else if (a === 'dbopen') dbMo(t.dataset.k);
+  else if (a === 'dbdien') dbDien(+t.dataset.i);
+  else if (a === 'dbluu') dbLuu();
+  else if (a === 'dbhuy') { if (dbSua() && !t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Chưa lưu. Bấm lần nữa để bỏ phần vừa gõ'; return; } dbDong(); render(); window.scrollTo(0, 0); }
+  else if (a === 'dbxlsx') dbExcel();
+  else if (a === 'dbsualo') { const id = t.dataset.id; if (dbSua()) { toast('Lưu dự báo trước rồi hãy đổi lô thửa.', 5000); return; } dbDong(); S.open = id; go(); window.scrollTo(0, 0); toast('Bấm "Cập nhật" để đổi lô thửa, định vị.', 5000); }
+  else if (a === 'mapmau') { S.mapMau = t.dataset.m; render(); }
+  else if (a === 'mapcay') { S.mapCay = S.mapCay === t.dataset.v ? '' : t.dataset.v; render(); }
+  else if (a === 'tkloaidoi') { if (!t.dataset.sure) { t.dataset.sure = 1; t.textContent = 'Bấm lần nữa để chắc chắn'; return; } const n = D.nv.find(x => x.ten === t.dataset.t); if (n) tkDo('loai', n.ten, n.tm ? 'nv' : 'tm'); }
   else if (a === 'cqpick') { const i = +t.dataset.i, h = $(`[data-c="${i}:loai"]`); if (h) h.value = t.dataset.v; sync(); render(); const n = $(`#crop${i}`); if (n) n.scrollIntoView({block:'start'}); }
   else if (a === 'tai') { menu(false); taiVe(true); }
   else if (a === 'daxem') { const v = vById(t.dataset.id); if (v) { delete v.nccSua; push({act:'daxem', id:v.id}); render(); } }
@@ -1387,6 +1616,8 @@ document.addEventListener('change', e => {
   else if (t.id === 'mc') { S.mapCay = t.value; render(); }
   else if (t.id === 'f_nosdt') { sync(); S.F.nosdt = t.checked; if (t.checked) S.F.sdt = ''; render(); }
   else if (['fc','fv','fm','fn','fncc'].includes(t.id)) { S.f[{fc:'c',fv:'v',fm:'m',fn:'n',fncc:'ncc'}[t.id]] = t.value; drawLoc(); }
+  else if (t.id === 'ssw' || t.id === 'ssv') { S[t.id] = t.value; render(); }
+  else if (t.id === 'dbt') { S.dbt = t.checked; $('#dbout').innerHTML = vDBL(); }
   else if (t.id === 'fsua') { S.f.sua = t.checked; drawLoc(); }
   else if (t.matches('[data-spf]') && t.files.length) importSP(t.files[0]);
   else if (t.id === 'fl') { S.f.lech = t.checked; drawLoc(); }
@@ -1423,6 +1654,9 @@ document.addEventListener('input', e => {
     if (/^insert/.test(e.inputType || '') && o.selectionStart === o.value.length) o.value = o.value.replace(/\/{2,}/g, '/').replace(/^([4-9])$/, '0$1/').replace(/^(\d{2})$/, '$1/').replace(/^(\d{1,2}\/)([2-9])$/, '$10$2/').replace(/^(\d{1,2}\/\d{2})$/, '$1/');
     ghiNgay(o.dataset.d, ngayVN(o.value), o.value.trim(), false); }
   if (e.target.closest('[data-f],[data-c],[data-d]')) { clearTimeout(draftT); draftT = setTimeout(() => { sync(); saveDraft(); }, 400); }
+  if (e.target.matches('[data-db]') && S.dbF) { const k = e.target.dataset.db; if (e.target.value.trim()) S.dbF.val[k] = e.target.value; else delete S.dbF.val[k]; delete S.dbF.bo; dbNhap();
+    const x = k.slice(2), w = dbTuans().find(w => w.ngay.includes(x)), b = w && $('#dbt' + w.i), p = dbTim(S.dbF.k); if (b && p) b.textContent = dbTongTxt(w, unitOf(p.c.loai)); }
+  if (e.target.id === 'dbq') { S.dbq = e.target.value; $('#dbout').innerHTML = vDBL(); }
   if (e.target.id === 'fq') { S.f.q = e.target.value; drawLoc(); }
   if (e.target.id === 'tkq' && !e.isComposing) { S.tkq = e.target.value; const p = e.target.selectionStart; render(); const n = $('#tkq'); if (n) { n.focus(); n.setSelectionRange(p, p); } }
   if (e.target.matches('[data-cq]')) cqShow(+e.target.dataset.cq, e.target.value);
@@ -1448,6 +1682,7 @@ if (DEMO) { try { const n = localStorage.getItem(UKEY); if (n) S.u = D.nv.find(x
 else { try { S.ma = localStorage.getItem(UKEY) || ''; } catch(e) {} if (S.ma && D.me) S.u = D.me; }
 S.off = !navigator.onLine;
 try { const dr = JSON.parse(localStorage.getItem(KEY + '_nhap')); if (dr && Array.isArray(dr.cay)) { S.F = dr; if (S.u && (dr.chu || dr.lat != null || dr.id)) { S.tab = 'them'; setTimeout(() => toast(dr.id ? 'Đang mở lại vườn đang sửa dở' : 'Đang mở lại vườn nhập dở lần trước'), 300); } } } catch(e) {}
+try { const x = JSON.parse(localStorage.getItem(KEY + '_nhapdb')); if (x && x.val && S.u && !isNCC() && dbTim(x.k)) { S.dbF = x; if (!S.F) { S.tab = 'db'; setTimeout(() => toast('Đang mở lại dự báo nhập dở'), 300); } } } catch(e) {}
 try { history.replaceState({ksv:1}, ''); } catch(e) {}
 render();
 if (!DEMO && S.u) taiVe();
@@ -1481,7 +1716,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   let reloaded = false; const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!had || reloaded) return;
-    if (S.F && S.tab === 'them' && !S.open || S.gps) { sync(); saveDraft(); const d = document.createElement('div'); d.className = 'upd'; d.innerHTML = 'Có bản mới của app. <button class="x" data-act="reload" style="color:#fff;text-decoration:underline">Cập nhật</button>'; document.body.appendChild(d); return; }
+    if (dangNhap() || S.gps) { if (S.F) { sync(); saveDraft(); } const d = document.createElement('div'); d.className = 'upd'; d.innerHTML = 'Có bản mới của app. <button class="x" data-act="reload" style="color:#fff;text-decoration:underline">Cập nhật</button>'; document.body.appendChild(d); return; }
     reloaded = true; if (S.F) { sync(); saveDraft(); } location.reload();
   });
 }
